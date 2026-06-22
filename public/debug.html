@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>登录调试工具 - 漏洞伙伴系统</title>
+  <style>
+    body { font-family: system-ui; max-width: 800px; margin: 50px auto; padding: 20px; background: #f5f5f5; }
+    .card { background: white; padding: 20px; border-radius: 8px; margin: 20px 0; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+    button { padding: 10px 20px; margin: 5px; border: none; border-radius: 4px; cursor: pointer; font-size: 14px; }
+    .btn-primary { background: #3b82f6; color: white; }
+    .btn-success { background: #10b981; color: white; }
+    .btn-danger { background: #ef4444; color: white; }
+    pre { background: #1e293b; color: #e2e8f0; padding: 15px; border-radius: 4px; overflow-x: auto; font-size: 12px; }
+    .status { padding: 10px; border-radius: 4px; margin: 10px 0; }
+    .status.success { background: #d1fae5; color: #065f46; }
+    .status.error { background: #fee2e2; color: #991b1b; }
+    .status.info { background: #dbeafe; color: #1e40af; }
+    h1 { color: #1e293b; }
+    h2 { color: #475569; font-size: 18px; }
+  </style>
+</head>
+<body>
+  <h1>🔧 登录调试工具</h1>
+
+  <div class="card">
+    <h2>步骤 1: 检查当前登录状态</h2>
+    <button class="btn-primary" onclick="checkAuth()">检查登录状态</button>
+    <div id="authStatus"></div>
+  </div>
+
+  <div class="card">
+    <h2>步骤 2: 演示登录</h2>
+    <button class="btn-success" onclick="demoLogin('demo-teacher')">登录教师（李教授）</button>
+    <button class="btn-success" onclick="demoLogin('demo-s2')">登录学生（赵思远）</button>
+    <button class="btn-success" onclick="demoLogin('demo-admin')">登录管理员（张管理）</button>
+    <div id="loginStatus"></div>
+  </div>
+
+  <div class="card">
+    <h2>步骤 3: 测试 API</h2>
+    <button class="btn-primary" onclick="testAPI('auth.me')">测试 auth.me</button>
+    <button class="btn-primary" onclick="testAPI('assessment.dashboardStats')">测试仪表盘</button>
+    <button class="btn-primary" onclick="testAPI('learning.myAssessment')">测试学习评估</button>
+    <div id="apiResult"></div>
+  </div>
+
+  <div class="card">
+    <h2>步骤 4: 进入应用</h2>
+    <button class="btn-success" onclick="window.location.href='/'">进入主页</button>
+    <button class="btn-primary" onclick="window.location.href='/login'">进入登录页</button>
+  </div>
+
+  <div class="card">
+    <h2>🔍 浏览器信息</h2>
+    <div id="browserInfo"></div>
+  </div>
+
+  <script>
+    // 显示浏览器信息
+    document.getElementById('browserInfo').innerHTML = `
+      <pre>User Agent: ${navigator.userAgent}
+Cookies Enabled: ${navigator.cookieEnabled}
+Current URL: ${window.location.href}
+Document Domain: ${document.domain}</pre>
+    `;
+
+    async function checkAuth() {
+      const statusDiv = document.getElementById('authStatus');
+      statusDiv.innerHTML = '<div class="status info">检查中...</div>';
+
+      try {
+        const res = await fetch('/api/trpc/auth.me', { credentials: 'include' });
+        const data = await res.json();
+
+        if (data.result?.data?.json) {
+          const user = data.result.data.json;
+          statusDiv.innerHTML = `
+            <div class="status success">
+              ✅ 已登录: ${user.name} (${user.role})<br>
+              用户ID: ${user.id}<br>
+              邮箱: ${user.email || '未设置'}
+            </div>
+            <pre>${JSON.stringify(user, null, 2)}</pre>
+          `;
+        } else {
+          statusDiv.innerHTML = '<div class="status error">❌ 未登录或登录已过期</div>';
+        }
+      } catch (err) {
+        statusDiv.innerHTML = `<div class="status error">❌ 错误: ${err.message}</div>`;
+      }
+    }
+
+    async function demoLogin(unionId) {
+      const statusDiv = document.getElementById('loginStatus');
+      statusDiv.innerHTML = '<div class="status info">登录中...</div>';
+
+      try {
+        const res = await fetch('/api/demo-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ unionId })
+        });
+
+        const data = await res.json();
+
+        if (data.success) {
+          statusDiv.innerHTML = `
+            <div class="status success">
+              ✅ 登录成功！<br>
+              用户: ${data.unionId}<br>
+              Cookie 已设置
+            </div>
+          `;
+          // 自动检查登录状态
+          setTimeout(checkAuth, 500);
+        } else {
+          statusDiv.innerHTML = `<div class="status error">❌ 登录失败: ${JSON.stringify(data)}</div>`;
+        }
+      } catch (err) {
+        statusDiv.innerHTML = `<div class="status error">❌ 错误: ${err.message}</div>`;
+      }
+    }
+
+    async function testAPI(endpoint) {
+      const resultDiv = document.getElementById('apiResult');
+      resultDiv.innerHTML = '<div class="status info">请求中...</div>';
+
+      try {
+        const res = await fetch(`/api/trpc/${endpoint}`, { credentials: 'include' });
+        const data = await res.json();
+
+        if (data.result?.data) {
+          resultDiv.innerHTML = `
+            <div class="status success">✅ API 请求成功</div>
+            <pre>${JSON.stringify(data.result.data, null, 2)}</pre>
+          `;
+        } else if (data.error) {
+          resultDiv.innerHTML = `
+            <div class="status error">❌ API 错误</div>
+            <pre>${JSON.stringify(data.error, null, 2)}</pre>
+          `;
+        } else {
+          resultDiv.innerHTML = `
+            <div class="status error">❌ 未知响应</div>
+            <pre>${JSON.stringify(data, null, 2)}</pre>
+          `;
+        }
+      } catch (err) {
+        resultDiv.innerHTML = `<div class="status error">❌ 请求失败: ${err.message}</div>`;
+      }
+    }
+
+    // 页面加载时自动检查登录状态
+    window.onload = () => {
+      checkAuth();
+    };
+  </script>
+</body>
+</html>
