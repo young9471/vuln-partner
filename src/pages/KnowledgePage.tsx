@@ -309,7 +309,7 @@ export default function KnowledgePage() {
                 <Card
                   key={atom.id}
                   className={`card-hover border-0 shadow-sm rounded-2xl overflow-hidden cursor-pointer group ${isLocked ? "opacity-60" : ""}`}
-                  onClick={() => !isLocked && setSelectedAtom(atom)}
+                  onClick={() => setSelectedAtom(atom)}
                   style={{ animationDelay: `${idx * 40}ms` }}
                 >
                   <div
