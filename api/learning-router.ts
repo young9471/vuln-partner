@@ -19,9 +19,15 @@ export const learningRouter = createRouter({
     .mutation(async ({ ctx, input }) => {
       const db = getDb();
       const userId = ctx.user.id;
+      // Clean empty strings to null
+      const cleanInput = {
+        ...input,
+        exploitCode: input.exploitCode?.trim() || null,
+        proofOfConcept: input.proofOfConcept?.trim() || null,
+      };
       const [result] = await db.insert(vulnDiscoveries).values({
         studentId: userId,
-        ...input,
+        ...cleanInput,
       });
       return { id: Number(result.insertId), success: true };
     }),

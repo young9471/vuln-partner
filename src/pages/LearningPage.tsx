@@ -184,13 +184,13 @@ export default function LearningPage() {
                       <div className="text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">描述</div>
                       <div className="text-sm text-slate-700 leading-relaxed bg-slate-50 rounded-lg p-3 border border-slate-100">{vulnDetail.description}</div>
                     </div>
-                    {vulnDetail.exploitCode && (
+                    {vulnDetail.exploitCode && vulnDetail.exploitCode.trim() && vulnDetail.exploitCode.trim() !== "<pre>exploit code</pre>" && (
                       <div>
                         <div className="text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">利用代码</div>
                         <pre className="text-xs font-mono text-slate-700 bg-slate-900 text-slate-300 rounded-lg p-3 overflow-x-auto">{vulnDetail.exploitCode}</pre>
                       </div>
                     )}
-                    {vulnDetail.proofOfConcept && (
+                    {vulnDetail.proofOfConcept && vulnDetail.proofOfConcept.trim() && (
                       <div>
                         <div className="text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">复现证明</div>
                         <div className="text-sm text-slate-700 leading-relaxed bg-slate-50 rounded-lg p-3 border border-slate-100">{vulnDetail.proofOfConcept}</div>
@@ -296,6 +296,7 @@ export default function LearningPage() {
                 </div>
                 <Textarea placeholder="漏洞描述 *" value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })} rows={3} className="rounded-xl resize-none" />
                 <Textarea placeholder="利用代码（可选）" value={formData.exploitCode} onChange={(e) => setFormData({ ...formData, exploitCode: e.target.value })} rows={3} className="rounded-xl font-mono text-xs bg-slate-50 resize-none" />
+                <Textarea placeholder="复现证明（可选）" value={formData.proofOfConcept} onChange={(e) => setFormData({ ...formData, proofOfConcept: e.target.value })} rows={3} className="rounded-xl resize-none" />
                 <div className="flex gap-2.5">
                   <Button onClick={handleSubmit} disabled={!formData.title || !formData.vulnType || !formData.description} className="rounded-xl h-10 btn-shine" style={{ background: "linear-gradient(135deg, #1a3c5a, #0d1b2a)" }}>提交</Button>
                   <Button variant="outline" onClick={() => setShowSubmitForm(false)} className="rounded-xl h-10">取消</Button>
