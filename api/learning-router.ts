@@ -69,6 +69,16 @@ export const learningRouter = createRouter({
       return { id: Number(result.insertId), success: true };
     }),
 
+  // 教师：获取所有学生提示词日志
+  allPromptLogs: authedQuery.query(async ({ ctx }) => {
+    const db = getDb();
+    if (ctx.user.role !== "teacher" && ctx.user.role !== "admin") {
+      return [];
+    }
+    return db.select().from(promptLogs)
+      .orderBy(desc(promptLogs.createdAt));
+  }),
+
   // 获取我的提示词日志
   myPromptLogs: authedQuery.query(async ({ ctx }) => {
     const db = getDb();

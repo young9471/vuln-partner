@@ -34,8 +34,8 @@ export default function LearningPage() {
   const { data: myVulns, refetch: refetchMyVulns } = trpc.learning.myVulns.useQuery();
   const { data: allVulns } = trpc.learning.allVulns.useQuery(undefined, { enabled: isTeacher });
   const { data: myLogs } = trpc.learning.myPromptLogs.useQuery();
+  const { data: allLogs } = trpc.learning.allPromptLogs.useQuery(undefined, { enabled: isTeacher });
   const { data: myAssessment } = trpc.learning.myAssessment.useQuery();
-
   const submitVuln = trpc.learning.submitVuln.useMutation({ onSuccess: () => refetchMyVulns() });
   const gradeVuln = trpc.learning.gradeVuln.useMutation({
     onSuccess: () => {
@@ -49,12 +49,18 @@ export default function LearningPage() {
   const [showSubmitForm, setShowSubmitForm] = useState(false);
   const [showPromptForm, setShowPromptForm] = useState(false);
   const [selectedVuln, setSelectedVuln] = useState<number | null>(null);
+  const [showVulnDetail, setShowVulnDetail] = useState(false);
   const [promptContent, setPromptContent] = useState("");
   const [modelName, setModelName] = useState("deepseek");
   const [formData, setFormData] = useState({
     title: "", cveId: "", vulnType: "", severity: "medium" as const,
     description: "", exploitCode: "", proofOfConcept: "",
   });
+
+  const { data: vulnDetail } = trpc.learning.vulnDetail.useQuery(
+    { id: selectedVuln! },
+    { enabled: selectedVuln !== null && selectedVuln !== undefined }
+  );
 
   const handleSubmit = () => {
     submitVuln.mutate(formData, {
@@ -64,6 +70,13 @@ export default function LearningPage() {
       },
     });
   };
+
+  const handleOpenVulnDetail = (id: number) => {
+    setSelectedVuln(id);
+    setShowVulnDetail(true);
+  };
+
+  const logs = isTeacher ? allLogs : myLogs;
 
   const handleLogPrompt = () => {
     if (!promptContent.trim()) return;
@@ -123,6 +136,98 @@ export default function LearningPage() {
                 </div>
               </DialogContent>
             </Dialog>
+
+            {/* 漏洞详情弹窗 */}
+            <Dialog open={showVulnDetail} onOpenChange={setShowVulnDetail}>
+              <DialogContent className="max-w-2xl rounded-2xl max-h-[80vh] overflow-y-auto">
+                <DialogHeader>
+                  <DialogTitle className="text-lg flex items-center gap-2">
+                    <Bug className="h-5 w-5 text-blue-500" />
+                    漏洞详情
+                  </DialogTitle>
+                </DialogHeader>
+                {vulnDetail ? (
+                  <div className="space-y-4 pt-2">
+                    <div className="flex items-center gap-3">
+                      <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border ${severityConfig[vulnDetail.severity || "medium"].bg} ${severityConfig[vulnDetail.severity || "medium"].color}`}>
+                        {severityConfig[vulnDetail.severity || "medium"].label}
+                      </span>
+                      <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium ${statusConfig[vulnDetail.status || "submitted"].bg} ${statusConfig[vulnDetail.status || "submitted"].color}`}>
+                        {statusConfig[vulnDetail.status || "submitted"].label}
+                      </span>
+                      {vulnDetail.score !== null && vulnDetail.score !== undefined && (
+                        <span className="font-bold text-amber-600 text-sm">{vulnDetail.score}分</span>
+                      )}
+                    </div>
+                    <div>
+                      <div className="text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">标题</div>
+                      <div className="text-sm font-medium text-slate-900">{vulnDetail.title}</div>
+                    </div>
+                    {vulnDetail.cveId && (
+                      <div>
+                        <div className="text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">CVE 编号</div>
+                        <div className="text-sm text-slate-700 font-mono">{vulnDetail.cveId}</div>
+                      </div>
+                    )}
+                    <div>
+                      <div className="text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">漏洞类型</div>
+                      <div className="text-sm text-slate-700">{vulnDetail.vulnType}</div>
+                    </div>
+                    <div>
+                      <div className="text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">描述</div>
+                      <div className="text-sm text-slate-700 leading-relaxed bg-slate-50 rounded-lg p-3 border border-slate-100">{vulnDetail.description}</div>
+                    </div>
+                    {vulnDetail.exploitCode && (
+                      <div>
+                        <div className="text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">利用代码</div>
+                        <pre className="text-xs font-mono text-slate-700 bg-slate-900 text-slate-300 rounded-lg p-3 overflow-x-auto">{vulnDetail.exploitCode}</pre>
+                      </div>
+                    )}
+                    {vulnDetail.proofOfConcept && (
+                      <div>
+                        <div className="text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">复现证明</div>
+                        <div className="text-sm text-slate-700 leading-relaxed bg-slate-50 rounded-lg p-3 border border-slate-100">{vulnDetail.proofOfConcept}</div>
+                      </div>
+                    )}
+                    {vulnDetail.teacherComment && (
+                      <div>
+                        <div className="text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">教师评语</div>
+                        <div className="text-sm text-slate-700 leading-relaxed bg-amber-50 rounded-lg p-3 border border-amber-100">{vulnDetail.teacherComment}</div>
+                      </div>
+                    )}
+                    <div className="text-xs text-slate-400">
+                      提交时间：{vulnDetail.createdAt ? new Date(vulnDetail.createdAt).toLocaleString("zh-CN") : "-"}
+                    </div>
+                    {isTeacher && (
+                      <div className="pt-2 border-t border-slate-100">
+                        <div className="text-xs font-medium text-slate-500 uppercase tracking-wider mb-2">教师评分</div>
+                        <div className="flex gap-2">
+                          <Select value={String(vulnDetail.score ?? "")} onValueChange={(val) => {
+                            const score = val ? Number(val) : null;
+                            if (score !== null) {
+                              gradeVuln.mutate({ id: vulnDetail.id, score, status: "confirmed" });
+                            }
+                          }}>
+                            <SelectTrigger className="w-24 rounded-lg h-9 text-xs">
+                              <SelectValue placeholder="分数" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {[60, 70, 80, 90, 100].map(s => <SelectItem key={s} value={String(s)}>{s}分</SelectItem>)}
+                            </SelectContent>
+                          </Select>
+                          <Button size="sm" variant="outline" className="rounded-lg h-9 text-xs" onClick={() => gradeVuln.mutate({ id: vulnDetail.id, score: 60, status: "rejected" })}>
+                            驳回
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-center py-12 text-slate-400 text-sm">加载中...</div>
+                )}
+              </DialogContent>
+            </Dialog>
+
             <Button onClick={() => setShowSubmitForm(true)} className="gap-2 h-10 px-5 rounded-xl btn-shine" style={{ background: "linear-gradient(135deg, #1a3c5a, #0d1b2a)" }}>
               <Plus className="h-4 w-4" /> 提交漏洞
             </Button>
@@ -222,7 +327,7 @@ export default function LearningPage() {
                     const sev = severityConfig[v.severity || "medium"];
                     const st = statusConfig[v.status || "submitted"];
                     return (
-                      <TableRow key={v.id} className="group cursor-pointer border-b border-slate-100 last:border-0">
+                      <TableRow key={v.id} className="group cursor-pointer border-b border-slate-100 last:border-0" onClick={() => handleOpenVulnDetail(v.id)}>
                         <TableCell className="font-medium text-sm pl-6 max-w-xs">
                           <div className="flex items-center gap-2">
                             <Bug className="h-3.5 w-3.5 text-slate-400 flex-shrink-0" />
@@ -242,7 +347,7 @@ export default function LearningPage() {
                               <span className="font-bold text-amber-600 text-sm">{v.score}分</span>
                             ) : (
                               <Button size="sm" variant="ghost" className="h-7 text-xs rounded-lg hover:bg-amber-50 hover:text-amber-600"
-                                onClick={() => gradeVuln.mutate({ id: v.id, score: 80, status: "confirmed" })}>
+                                onClick={(e) => { e.stopPropagation(); gradeVuln.mutate({ id: v.id, score: 80, status: "confirmed" }); }}>
                                 评分
                               </Button>
                             )}
@@ -273,7 +378,7 @@ export default function LearningPage() {
             <CardContent className="p-4">
               <ScrollArea className="h-[500px]">
                 <div className="space-y-3">
-                  {myLogs?.map((log) => (
+                  {logs?.map((log) => (
                     <div key={log.id} className="border border-slate-100 rounded-xl p-4 hover:shadow-md hover:border-slate-200 transition-all bg-white">
                       <div className="flex items-center justify-between mb-2.5">
                         <div className="flex items-center gap-2.5">
@@ -288,7 +393,7 @@ export default function LearningPage() {
                       <div className="bg-slate-50 rounded-lg p-3 text-sm font-mono text-xs text-slate-600 leading-relaxed border border-slate-100">{log.promptContent}</div>
                     </div>
                   ))}
-                  {(!myLogs || myLogs.length === 0) && (
+                  {(!logs || logs.length === 0) && (
                     <div className="flex flex-col items-center gap-2 text-slate-400 py-16">
                       <MessageSquare className="h-10 w-10 text-slate-200" />
                       <p>暂无提示词记录</p>
