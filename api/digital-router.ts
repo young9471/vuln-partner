@@ -142,6 +142,19 @@ export const digitalRouter = createRouter({
       return chat;
     }),
 
+  // 删除会话
+  deleteChat: authedQuery
+    .input(z.object({ id: z.number() }))
+    .mutation(async ({ ctx, input }) => {
+      const db = getDb();
+      await db.delete(digitalChats)
+        .where(and(
+          eq(digitalChats.id, input.id),
+          eq(digitalChats.studentId, ctx.user.id)
+        ));
+      return { success: true };
+    }),
+
   // 生成作业
   generateAssignment: authedQuery
     .input(z.object({

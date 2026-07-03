@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import {
-  Brain, Send, User, Bot, Plus, X, Activity,
+  Brain, Send, User, Bot, Plus, X, Activity, Trash2,
 } from "lucide-react";
 
 /* ────────────────────────────
@@ -502,6 +502,11 @@ function ChatInterface({ role, onBack }: { role: Role; onBack: () => void }) {
   const { data: myChats, refetch: refetchChats } = trpc.digital.myChats.useQuery();
   const createChat = trpc.digital.createChat.useMutation({ onSuccess: () => refetchChats() });
   const sendMessage = trpc.digital.sendMessage.useMutation();
+  const deleteChat = trpc.digital.deleteChat.useMutation({
+    onSuccess: () => {
+      refetchChats();
+    },
+  });
 
   const [activeChat, setActiveChat] = useState<any>(null);
   const [messageInput, setMessageInput] = useState("");
@@ -543,6 +548,14 @@ function ChatInterface({ role, onBack }: { role: Role; onBack: () => void }) {
     }
   };
 
+  const handleDeleteChat = async (chatId: number) => {
+    if (!confirm("确定要删除该会话吗？删除后不可恢复。")) return;
+    await deleteChat.mutateAsync({ id: chatId });
+    if (activeChat?.id === chatId) {
+      setActiveChat(null);
+    }
+  };
+
   const roleChats = myChats?.filter((c: any) => c.sessionType === role.id) ?? [];
 
   return (
@@ -565,11 +578,21 @@ function ChatInterface({ role, onBack }: { role: Role; onBack: () => void }) {
               {roleChats.map((chat: any) => {
                 const msgs = (chat.messages as any[]) || [];
                 const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
+                const isActive = activeChat?.id === chat.id;
                 return (
-                  <button key={chat.id} onClick={() => setActiveChat(chat)} className={`w-full text-left p-2.5 rounded-xl text-xs transition-all border ${activeChat?.id === chat.id ? "border-opacity-100" : "border-transparent hover:border-slate-700"}`} style={activeChat?.id === chat.id ? { borderColor: `${role.color}40`, background: `${role.color}08` } : {}}>
-                    <div className="font-medium text-slate-300 truncate">{chat.title}</div>
-                    <div className="text-[10px] text-slate-500 mt-1 truncate">{lastMsg ? lastMsg.content.slice(0, 30) + "..." : "新会话"}</div>
-                  </button>
+                  <div key={chat.id} className={`group flex items-center gap-1 p-2.5 rounded-xl text-xs transition-all border ${isActive ? "border-opacity-100" : "border-transparent hover:border-slate-700"}`} style={isActive ? { borderColor: `${role.color}40`, background: `${role.color}08` } : {}}>
+                    <button onClick={() => setActiveChat(chat)} className="flex-1 text-left min-w-0">
+                      <div className="font-medium text-slate-300 truncate">{chat.title}</div>
+                      <div className="text-[10px] text-slate-500 mt-1 truncate">{lastMsg ? lastMsg.content.slice(0, 30) + "..." : "新会话"}</div>
+                    </button>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); handleDeleteChat(chat.id); }}
+                      className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded-md hover:bg-red-500/20 hover:text-red-400 text-slate-600 flex-shrink-0"
+                      title="删除会话"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 );
               })}
               {roleChats.length === 0 && <div className="text-center text-slate-600 text-xs py-8">暂无会话</div>}
