@@ -137,6 +137,13 @@ export default function LearningPage() {
               </DialogContent>
             </Dialog>
 
+
+            <Button onClick={() => setShowSubmitForm(true)} className="gap-2 h-10 px-5 rounded-xl btn-shine" style={{ background: "linear-gradient(135deg, #1a3c5a, #0d1b2a)" }}>
+              <Plus className="h-4 w-4" /> 提交漏洞
+            </Button>
+          </div>
+        )}
+
             {/* 漏洞详情弹窗 */}
             <Dialog open={showVulnDetail} onOpenChange={setShowVulnDetail}>
               <DialogContent className="max-w-2xl rounded-2xl max-h-[80vh] overflow-y-auto">
@@ -227,12 +234,6 @@ export default function LearningPage() {
                 )}
               </DialogContent>
             </Dialog>
-
-            <Button onClick={() => setShowSubmitForm(true)} className="gap-2 h-10 px-5 rounded-xl btn-shine" style={{ background: "linear-gradient(135deg, #1a3c5a, #0d1b2a)" }}>
-              <Plus className="h-4 w-4" /> 提交漏洞
-            </Button>
-          </div>
-        )}
       </div>
 
       {/* Assessment overview */}
