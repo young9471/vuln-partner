@@ -508,15 +508,6 @@ function ChatInterface({ role, onBack }: { role: Role; onBack: () => void }) {
   const [isAiTyping, setIsAiTyping] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  const sessionTypeMap: Record<string, string> = {
-    pre_actor: "qa",
-    virtual_classmate: "qa",
-    layered_mentor: "qa",
-    defense_judge: "case_study",
-    question_assistant: "assignment",
-    range_officer: "flip_case",
-  };
-
   const scrollToBottom = useCallback(() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), []);
   useEffect(() => { scrollToBottom(); }, [activeChat?.messages, isAiTyping, scrollToBottom]);
 
@@ -544,7 +535,7 @@ function ChatInterface({ role, onBack }: { role: Role; onBack: () => void }) {
   };
 
   const handleNewChat = async () => {
-    const result = await createChat.mutateAsync({ sessionType: (sessionTypeMap[role.id] || "qa") as "qa" | "assignment" | "case_study" | "flip_case", title: role.label });
+    const result = await createChat.mutateAsync({ sessionType: role.id as "pre_actor" | "virtual_classmate" | "layered_mentor" | "defense_judge" | "question_assistant" | "range_officer", title: role.label });
     if (result.id) {
       const detail = await utils.digital.chatDetail.fetch({ id: result.id });
       if (detail) setActiveChat(detail);
@@ -552,7 +543,7 @@ function ChatInterface({ role, onBack }: { role: Role; onBack: () => void }) {
     }
   };
 
-  const roleChats = myChats?.filter((c: any) => sessionTypeMap[c.sessionType] === role.id || c.sessionType === role.id) ?? [];
+  const roleChats = myChats?.filter((c: any) => c.sessionType === role.id) ?? [];
 
   return (
     <div className="absolute inset-0 z-40 flex flex-col animate-fade-in-up">

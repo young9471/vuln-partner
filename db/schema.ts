@@ -166,7 +166,7 @@ export const classroomMaterials = mysqlTable("classroom_materials", {
 export const digitalChats = mysqlTable("digital_chats", {
   id: serial("id").primaryKey(),
   studentId: bigint("student_id", { mode: "number", unsigned: true }).notNull(),
-  sessionType: mysqlEnum("session_type", ["qa", "assignment", "case_study", "flip_case"]).default("qa").notNull(),
+  sessionType: mysqlEnum("session_type", ["pre_actor", "virtual_classmate", "layered_mentor", "defense_judge", "question_assistant", "range_officer"]).default("pre_actor").notNull(),
   materialId: bigint("material_id", { mode: "number", unsigned: true }),
   title: varchar("title", { length: 255 }),
   messages: json("messages").notNull(),

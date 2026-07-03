@@ -43,7 +43,7 @@ export const digitalRouter = createRouter({
   // 创建会话
   createChat: authedQuery
     .input(z.object({
-      sessionType: z.enum(["qa", "assignment", "case_study", "flip_case"]).default("qa"),
+      sessionType: z.enum(["pre_actor", "virtual_classmate", "layered_mentor", "defense_judge", "question_assistant", "range_officer"]).default("pre_actor"),
       materialId: z.number().optional(),
       title: z.string().optional(),
       initialMessage: z.string().optional(),
