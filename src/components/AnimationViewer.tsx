@@ -318,8 +318,8 @@ export default function StepAnimationViewer({
         <DialogContent
           className={`rounded-2xl transition-all duration-300 ${
             isFullscreen || parsed.type === "step"
-              ? "max-w-[95vw] w-[95vw] h-[92vh]"
-              : "max-w-3xl h-[70vh]"
+              ? "max-w-[95vw] w-[95vw] h-[92vh] sm:max-w-[95vw]"
+              : "max-w-3xl h-[70vh] sm:max-w-3xl"
           }`}
         >
           <DialogHeader className="pb-0">
