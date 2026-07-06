@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -294,14 +294,47 @@ export default function StepAnimationViewer({
 }: StepAnimationViewerProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
 
   const parsed = parseAnimation(animationHtml);
 
   const handleOpen = () => setIsOpen(true);
   const handleClose = () => {
     setIsOpen(false);
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
     setIsFullscreen(false);
   };
+
+  const toggleFullscreen = async () => {
+    if (!isFullscreen) {
+      try {
+        const el = contentRef.current;
+        if (el && el.requestFullscreen) {
+          await el.requestFullscreen();
+          setIsFullscreen(true);
+          return;
+        }
+      } catch {
+        // 浏览器不支持或拒绝全屏
+      }
+      setIsFullscreen(true); // fallback 到 CSS 放大
+    } else {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen().catch(() => {});
+      }
+      setIsFullscreen(false);
+    }
+  };
+
+  useEffect(() => {
+    const handler = () => {
+      setIsFullscreen(!!document.fullscreenElement);
+    };
+    document.addEventListener("fullscreenchange", handler);
+    return () => document.removeEventListener("fullscreenchange", handler);
+  }, []);
 
   return (
     <>
@@ -316,13 +349,13 @@ export default function StepAnimationViewer({
 
       <Dialog open={isOpen} onOpenChange={handleClose}>
         <DialogContent
-          className={`rounded-2xl transition-all duration-300 ${
+          className={`rounded-2xl transition-all duration-300 flex flex-col overflow-hidden p-0 gap-0 ${
             isFullscreen || parsed.type === "step"
               ? "max-w-[95vw] w-[95vw] h-[92vh] sm:max-w-[95vw]"
               : "max-w-3xl h-[70vh] sm:max-w-3xl"
           }`}
         >
-          <DialogHeader className="pb-0">
+          <DialogHeader className="shrink-0 px-6 pt-6 pb-2">
             <DialogTitle className="flex items-center justify-between">
               <span className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-purple-500 to-purple-600 flex items-center justify-center">
@@ -333,7 +366,7 @@ export default function StepAnimationViewer({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setIsFullscreen(f => !f)}
+                onClick={toggleFullscreen}
                 className="rounded-lg h-8 w-8 p-0"
               >
                 {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
@@ -341,7 +374,7 @@ export default function StepAnimationViewer({
             </DialogTitle>
           </DialogHeader>
 
-          <div className="flex-1 min-h-0 mt-2">
+          <div ref={contentRef} className="flex-1 min-h-0 overflow-hidden px-6 pb-6">
             {parsed.type === "step" ? (
               <StepAnimationPlayer
                 data={parsed.data as StepAnimationData}
