@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Progress } from "@/components/ui/progress";
-import { ClipboardCheck, AlertTriangle, Shield, TrendingUp, BarChart3, Users, FileCheck, Target, Award, Activity, BookOpen, ChevronRight } from "lucide-react";
+import { ClipboardCheck, AlertTriangle, Shield, TrendingUp, BarChart3, Users, FileCheck, Target, Award, Activity, BookOpen, ChevronRight, CheckCircle } from "lucide-react";
 import { ResponsiveContainer, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Cell } from "recharts";
 
 const dimConfig: Record<string, { name: string; desc: string; color: string; bg: string }> = {
@@ -75,6 +75,12 @@ export default function AssessmentPage() {
     onSuccess: () => {
       utils.assessment.allIntegrityChecks.invalidate();
       utils.assessment.dashboardStats.invalidate();
+    },
+  });
+  const markAtomCompleted = trpc.knowledge.teacher.markAtomCompleted.useMutation({
+    onSuccess: () => {
+      utils.knowledge.teacher.studentAtomProgress.invalidate();
+      utils.knowledge.teacher.allStudentsProgress.invalidate();
     },
   });
 
@@ -475,6 +481,17 @@ export default function AssessmentPage() {
                         <span className="text-xs text-slate-400">· {atom.difficulty === "easy" ? "入门" : atom.difficulty === "medium" ? "进阶" : "挑战"}</span>
                       </div>
                     </div>
+                    {atom.status !== "completed" && selectedStudentId !== null && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 text-[10px] rounded-lg hover:bg-emerald-50 hover:text-emerald-600 flex-shrink-0 gap-1 px-2"
+                        onClick={() => markAtomCompleted.mutate({ studentId: selectedStudentId, atomId: atom.id })}
+                        disabled={markAtomCompleted.isPending}
+                      >
+                        <CheckCircle className="h-3 w-3" /> 标记已学
+                      </Button>
+                    )}
                   </div>
                 );
               })}

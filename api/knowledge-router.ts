@@ -628,6 +628,41 @@ export const knowledgeRouter = createRouter({
         };
       }),
 
+    markAtomCompleted: teacherOrAdminQuery
+      .input(
+        z.object({
+          studentId: z.number(),
+          atomId: z.number(),
+        }),
+      )
+      .mutation(async ({ input }) => {
+        const db = getDb();
+        const existing = await db
+          .select()
+          .from(studyRecords)
+          .where(
+            and(
+              eq(studyRecords.studentId, input.studentId),
+              eq(studyRecords.atomId, input.atomId),
+            ),
+          );
+
+        if (existing.length > 0) {
+          await db
+            .update(studyRecords)
+            .set({ status: "completed", progress: 100 })
+            .where(eq(studyRecords.id, existing[0].id));
+        } else {
+          await db.insert(studyRecords).values({
+            studentId: input.studentId,
+            atomId: input.atomId,
+            status: "completed",
+            progress: 100,
+          });
+        }
+        return { success: true };
+      }),
+
     allStudentsProgress: teacherOrAdminQuery.query(async () => {
       const db = getDb();
       const [allStudents, allAtoms, allRecords] = await Promise.all([
