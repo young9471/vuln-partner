@@ -587,7 +587,7 @@ function ChatInterface({ role, onBack }: { role: Role; onBack: () => void }) {
                     </button>
                     <button
                       onClick={(e) => { e.stopPropagation(); handleDeleteChat(chat.id); }}
-                      className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded-md hover:bg-red-500/20 hover:text-red-400 text-slate-600 flex-shrink-0"
+                      className="p-1 rounded-md hover:bg-red-500/20 hover:text-red-400 text-slate-600 flex-shrink-0"
                       title="删除会话"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -608,12 +608,19 @@ function ChatInterface({ role, onBack }: { role: Role; onBack: () => void }) {
                 <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: `${role.color}15`, border: `1px solid ${role.color}40` }}>
                   <role.icon className="w-4 h-4" style={{ color: role.color }} />
                 </div>
-                <div>
+                <div className="flex-1 min-w-0">
                   <div className="text-sm font-medium text-white">{activeChat.title}</div>
                   <Badge className="text-[10px] border-0 mt-0.5" style={{ background: `${role.color}20`, color: role.color }}>{role.label}</Badge>
                 </div>
+                <button
+                  onClick={() => handleDeleteChat(activeChat.id)}
+                  className="p-1.5 rounded-md hover:bg-red-500/20 hover:text-red-400 text-slate-600 flex-shrink-0"
+                  title="删除当前会话"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
               </div>
-              <ScrollArea className="flex-1 p-4">
+              <div className="flex-1 overflow-y-auto p-4 min-h-0">
                 <div className="space-y-3">
                   {(activeChat.messages as any[])?.map((msg: any, i: number) => (
                     <div key={i} className={`flex gap-2.5 ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
@@ -649,7 +656,7 @@ function ChatInterface({ role, onBack }: { role: Role; onBack: () => void }) {
                   )}
                   <div ref={messagesEndRef} />
                 </div>
-              </ScrollArea>
+              </div>
               <div className="p-3 border-t flex gap-2" style={{ borderColor: `${role.color}15` }}>
                 <Input placeholder={`与 ${role.label} 对话...`} value={messageInput} onChange={(e) => setMessageInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleSend()} className="flex-1 rounded-lg h-10 bg-white/5 border-slate-700 text-white placeholder:text-slate-500 focus-visible:ring-0 focus-visible:ring-offset-0" />
                 <Button onClick={handleSend} disabled={!messageInput.trim() || isAiTyping} className="rounded-lg h-10 w-10 p-0" style={{ background: `${role.color}25`, color: role.color }}>
