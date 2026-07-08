@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { eq } from "drizzle-orm";
 import { getDb } from "../api/queries/connection";
 import {
   users,
@@ -88,6 +89,40 @@ async function seed() {
     } as any);
   }
   console.log(`  → Inserted ${knowledgeTree.atoms.length} knowledge atoms`);
+
+  // ─────────────────────────────────────────────
+  // 4. Knowledge atom prerequisites (dependency chains)
+  // ─────────────────────────────────────────────
+  console.log("  → Setting knowledge atom prerequisites...");
+  const prerequisitesMap: [number, number[]][] = [
+    // 基础知识链
+    [5, [1]], [6, [5]],           // 汇编基础 → 寄存器
+    [11, [10]], [12, [11]],       // 进程 → 虚拟内存 → Windows内核
+    [17, [14]], [18, [14]],       // 编译 → PE/ELF
+    // 逆向技术链
+    [26, [21]], [31, [26]],       // 反汇编 → 断点 → 脱壳
+    [36, [26]],                   // 反调试基于动态调试
+    [40, [10, 26]],               // DLL注入需要OS+动态调试
+    // 漏洞分析链
+    [55, [45]], [56, [55]],       // 栈溢出 → 利用
+    [51, [49]],                   // 堆溢出 → UAF
+    [63, [55]],                   // Shellcode基于栈溢出利用
+    [59, [51]],                   // ROP基于UAF
+    // 安全防御链
+    [71, [45]], [72, [71]],       // 栈保护基于溢出知识
+    [75, [49]],                   // 堆保护基于堆溢出
+    [68, [45]],                   // 安全编码基于漏洞知识
+    // 实战应用链
+    [82, [55, 21]],               // CTF PWN基于漏洞+逆向
+    [89, [68, 88]],               // 工具开发基于安全编码+漏洞案例
+    [91, [21, 40]],               // 恶意代码分析基于逆向+注入
+  ];
+  for (const [atomId, prereqIds] of prerequisitesMap) {
+    await db.update(knowledgeAtoms)
+      .set({ prerequisites: prereqIds })
+      .where(eq(knowledgeAtoms.id, atomId));
+  }
+  console.log(`  → Updated ${prerequisitesMap.length} atom prerequisites`);
 
   // ─────────────────────────────────────────────
   // 5. Vuln discoveries (students)
