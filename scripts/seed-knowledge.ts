@@ -470,3 +470,8 @@ seedKnowledgeAtoms().catch((e) => {
   console.error("错误:", e);
   process.exit(1);
 });
+
+export { knowledgeTree };
+  console.error("错误:", e);
+  process.exit(1);
+});
