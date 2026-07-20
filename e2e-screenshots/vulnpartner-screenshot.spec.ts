@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test } from '@playwright/test';
 
 test('VulnPartner digital human screenshots', async ({ page }) => {
   // Step 1: Navigate to home page

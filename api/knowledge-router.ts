@@ -8,7 +8,7 @@ import {
   studyRecords,
   users,
 } from "@db/schema";
-import { eq, desc, and, inArray } from "drizzle-orm";
+import { eq, desc, and, inArray, sql } from "drizzle-orm";
 
 // ── Level system ─────────────────────────────────────────────────────────────
 
@@ -182,7 +182,7 @@ export const knowledgeRouter = createRouter({
     // Build progress map
     const progressMap = new Map<number, { status: string; progress: number }>();
     for (const r of myRecords) {
-      progressMap.set(r.atomId, { status: r.status, progress: r.progress });
+      progressMap.set(r.atomId, { status: r.status, progress: r.progress ?? 0 });
     }
 
     // Build completed set for prerequisite checking
@@ -223,7 +223,7 @@ export const knowledgeRouter = createRouter({
 
   studentProgress: authedQuery.query(async ({ ctx }) => {
     const db = getDb();
-    const [allAtoms, allCategories, myRecords, userRecord] = await Promise.all([
+    const [allAtoms, myRecords, userRecord] = await Promise.all([
       db
         .select({
           id: knowledgeAtoms.id,
@@ -233,7 +233,6 @@ export const knowledgeRouter = createRouter({
         })
         .from(knowledgeAtoms)
         .where(eq(knowledgeAtoms.isPublished, true)),
-      db.select().from(knowledgeCategories),
       db
         .select()
         .from(studyRecords)
@@ -247,7 +246,7 @@ export const knowledgeRouter = createRouter({
     // Progress map
     const progressMap = new Map<number, { status: string; progress: number }>();
     for (const r of myRecords) {
-      progressMap.set(r.atomId, { status: r.status, progress: r.progress });
+      progressMap.set(r.atomId, { status: r.status, progress: r.progress ?? 0 });
     }
 
     const completedIds = new Set(
@@ -258,11 +257,14 @@ export const knowledgeRouter = createRouter({
     );
 
     // Category progress — group atoms by top-level domain
+    // 领域划分与知识图谱（KnowledgeGraph DOMAINS）及种子分类保持一致：
+    // 基础知识 11-15 / 逆向工程 21-25 / 漏洞利用 31-37 / 安全防御 41-45 / 实战应用 51-54
     const domains = [
-      { id: 1, name: "Web安全基础", range: [1, 1] as const },
-      { id: 2, name: "漏洞挖掘技术", range: [2, 2] as const },
-      { id: 3, name: "漏洞利用与防护", range: [3, 3] as const },
-      { id: 4, name: "AI辅助安全", range: [4, 4] as const },
+      { id: 1, name: "基础知识", range: [11, 15] as const },
+      { id: 2, name: "逆向工程", range: [21, 25] as const },
+      { id: 3, name: "漏洞利用", range: [31, 37] as const },
+      { id: 4, name: "安全防御", range: [41, 45] as const },
+      { id: 5, name: "实战应用", range: [51, 54] as const },
     ];
     const categoryProgress = domains.map((domain) => {
       const catAtoms = allAtoms.filter(
@@ -296,6 +298,8 @@ export const knowledgeRouter = createRouter({
       completedCount: completedIds.size,
       inProgressCount: inProgressIds.size,
       lockedCount: allAtoms.filter((a) => {
+        // 已完成/进行中的原子不计入“未解锁”，保证统计口径互斥
+        if (completedIds.has(a.id) || inProgressIds.has(a.id)) return false;
         const prereqs = (a.prerequisites as number[] | null) ?? [];
         return prereqs.length > 0 && !prereqs.every((id) => completedIds.has(id));
       }).length,
@@ -356,7 +360,7 @@ export const knowledgeRouter = createRouter({
         const diffOrder = { easy: 0, medium: 1, hard: 2 };
         const diffDiff = diffOrder[a.difficulty] - diffOrder[b.difficulty];
         if (diffDiff !== 0) return diffDiff;
-        return a.order - b.order;
+        return (a.order ?? 0) - (b.order ?? 0);
       });
 
       return sorted.slice(0, limit).map((atom) => {
@@ -387,8 +391,8 @@ export const knowledgeRouter = createRouter({
         .where(eq(knowledgeAtoms.id, input.atomId));
       if (!atom) return { success: false, error: "知识原子不存在" };
 
-      // Upsert study record
-      const existing = await db
+      // 仅当状态从“未完成”首次变为“完成”时才发放 XP，防止重复点击刷分
+      const [existing] = await db
         .select()
         .from(studyRecords)
         .where(
@@ -397,37 +401,39 @@ export const knowledgeRouter = createRouter({
             eq(studyRecords.atomId, input.atomId),
           ),
         );
+      const alreadyCompleted = existing?.status === "completed";
 
-      if (existing.length > 0) {
-        await db
-          .update(studyRecords)
-          .set({ status: "completed", progress: 100 })
-          .where(eq(studyRecords.id, existing[0].id));
-      } else {
-        await db.insert(studyRecords).values({
+      // 原子 upsert：依赖 (student_id, atom_id) 唯一索引
+      await db
+        .insert(studyRecords)
+        .values({
           studentId: ctx.user.id,
           atomId: input.atomId,
           status: "completed",
           progress: 100,
-        });
-      }
+        })
+        .onDuplicateKeyUpdate({ set: { status: "completed", progress: 100 } });
 
       // Award XP
-      const xpGain = XP_REWARDS[atom.difficulty as keyof typeof XP_REWARDS] ?? 20;
+      const xpGain = alreadyCompleted ? 0 : (XP_REWARDS[atom.difficulty as keyof typeof XP_REWARDS] ?? 20);
 
-      // Get current user xp
+      // 原子累加 XP，避免并发更新丢失
+      await db
+        .update(users)
+        .set({ xp: sql`${users.xp} + ${xpGain}` })
+        .where(eq(users.id, ctx.user.id));
+
       const [userRecord] = await db
         .select({ xp: users.xp })
         .from(users)
         .where(eq(users.id, ctx.user.id));
-      const currentXp = userRecord?.xp ?? 0;
-      const newXp = currentXp + xpGain;
+      const newXp = userRecord?.xp ?? 0;
       const newLevel = getLevelFromXp(newXp);
 
-      // Update user xp and level
+      // Update user level
       await db
         .update(users)
-        .set({ xp: newXp, level: newLevel.level })
+        .set({ level: newLevel.level })
         .where(eq(users.id, ctx.user.id));
 
       // Check if category is now fully completed → bonus XP
@@ -438,7 +444,7 @@ export const knowledgeRouter = createRouter({
       const catId = atomFull?.categoryId;
 
       let categoryBonus = 0;
-      if (catId) {
+      if (catId && !alreadyCompleted) {
         const catAtoms = await db
           .select({ id: knowledgeAtoms.id })
           .from(knowledgeAtoms)
@@ -458,11 +464,19 @@ export const knowledgeRouter = createRouter({
           );
         if (allCompleted.length === catAtoms.length && catAtoms.length > 0) {
           categoryBonus = 100;
-          const finalXp = newXp + categoryBonus;
+          await db
+            .update(users)
+            .set({ xp: sql`${users.xp} + ${categoryBonus}` })
+            .where(eq(users.id, ctx.user.id));
+          const [afterBonus] = await db
+            .select({ xp: users.xp })
+            .from(users)
+            .where(eq(users.id, ctx.user.id));
+          const finalXp = afterBonus?.xp ?? newXp;
           const finalLevel = getLevelFromXp(finalXp);
           await db
             .update(users)
-            .set({ xp: finalXp, level: finalLevel.level })
+            .set({ level: finalLevel.level })
             .where(eq(users.id, ctx.user.id));
           return {
             success: true,
@@ -496,34 +510,23 @@ export const knowledgeRouter = createRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const db = getDb();
-      const existing = await db
-        .select()
-        .from(studyRecords)
-        .where(
-          and(
-            eq(studyRecords.studentId, ctx.user.id),
-            eq(studyRecords.atomId, input.atomId),
-          ),
-        );
-
-      if (existing.length > 0) {
-        await db
-          .update(studyRecords)
-          .set({
-            status: input.status,
-            progress: input.progress,
-            notes: input.notes,
-          })
-          .where(eq(studyRecords.id, existing[0].id));
-      } else {
-        await db.insert(studyRecords).values({
+      // 原子 upsert：依赖 (student_id, atom_id) 唯一索引，避免并发下查后插入产生重复行
+      await db
+        .insert(studyRecords)
+        .values({
           studentId: ctx.user.id,
           atomId: input.atomId,
           status: input.status,
           progress: input.progress,
           notes: input.notes,
+        })
+        .onDuplicateKeyUpdate({
+          set: {
+            status: input.status,
+            progress: input.progress,
+            notes: input.notes,
+          },
         });
-      }
       return { success: true };
     }),
 
@@ -637,29 +640,16 @@ export const knowledgeRouter = createRouter({
       )
       .mutation(async ({ input }) => {
         const db = getDb();
-        const existing = await db
-          .select()
-          .from(studyRecords)
-          .where(
-            and(
-              eq(studyRecords.studentId, input.studentId),
-              eq(studyRecords.atomId, input.atomId),
-            ),
-          );
-
-        if (existing.length > 0) {
-          await db
-            .update(studyRecords)
-            .set({ status: "completed", progress: 100 })
-            .where(eq(studyRecords.id, existing[0].id));
-        } else {
-          await db.insert(studyRecords).values({
+        // 原子 upsert：依赖 (student_id, atom_id) 唯一索引
+        await db
+          .insert(studyRecords)
+          .values({
             studentId: input.studentId,
             atomId: input.atomId,
             status: "completed",
             progress: 100,
-          });
-        }
+          })
+          .onDuplicateKeyUpdate({ set: { status: "completed", progress: 100 } });
         return { success: true };
       }),
 

@@ -117,11 +117,14 @@ function AuthLayoutContent({
   const activeMenuItem = menuItems.find(item => item.path === location.pathname);
   const isMobile = useIsMobile();
 
-  useEffect(() => {
+  // 折叠时若在拖拽调整宽度，则在渲染期同步重置（避免在 effect 中 setState）
+  const [prevCollapsed, setPrevCollapsed] = useState(isCollapsed);
+  if (prevCollapsed !== isCollapsed) {
+    setPrevCollapsed(isCollapsed);
     if (isCollapsed) {
       setIsResizing(false);
     }
-  }, [isCollapsed]);
+  }
 
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {

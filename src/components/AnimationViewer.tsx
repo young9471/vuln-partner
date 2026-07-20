@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import {
   Play, Pause, SkipBack, SkipForward, RotateCcw, Maximize2, Minimize2,
-  StepForward, Clock, Film, ChevronRight, CheckCircle2
+  StepForward, Clock, Film, CheckCircle2
 } from "lucide-react";
 
 /* ── Types ─────────────────────────────────────────────────── */
@@ -47,7 +47,7 @@ function parseAnimation(html: string): { type: "legacy" | "step"; data: string |
 /* ── Legacy Mode ───────────────────────────────────────────── */
 
 function LegacyAnimationViewer({
-  atomTitle, animationHtml, onClose
+  atomTitle, animationHtml
 }: {
   atomTitle: string;
   animationHtml: string;
@@ -57,11 +57,7 @@ function LegacyAnimationViewer({
 
   return (
     <div className="flex flex-col h-full">
-      <div className="flex items-center justify-between mb-3">
-        <span className="text-sm font-semibold text-slate-700 flex items-center gap-2">
-          <Film className="h-4 w-4 text-purple-500" />
-          {atomTitle} — 动画演示
-        </span>
+      <div className="flex items-center justify-end mb-3">
         <div className="flex gap-1.5">
           <Button variant="ghost" size="sm" onClick={() => setAnimKey(k => k + 1)} className="rounded-lg h-8 w-8 p-0" title="重新播放">
             <RotateCcw className="h-4 w-4" />
@@ -84,7 +80,7 @@ function LegacyAnimationViewer({
 /* ── Step Mode ─────────────────────────────────────────────── */
 
 function StepAnimationPlayer({
-  data, atomTitle, onClose
+  data
 }: {
   data: StepAnimationData;
   atomTitle: string;
@@ -98,6 +94,13 @@ function StepAnimationPlayer({
 
   const totalSteps = data.steps.length;
   const step = data.steps[currentStep];
+
+  /* 数据声明 autoPlay 时，打开即自动播放 */
+  useEffect(() => {
+    if (data.autoPlay) setIsPlaying(true);
+    // 仅在动画数据加载时触发一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /* Auto-play */
   useEffect(() => {
@@ -151,11 +154,7 @@ function StepAnimationPlayer({
       {/* Header */}
       <div className="flex items-center justify-between shrink-0">
         <div>
-          <h3 className="text-sm font-semibold text-slate-800 flex items-center gap-2">
-            <Film className="h-4 w-4 text-purple-500" />
-            {data.title || atomTitle}
-          </h3>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-slate-400">
             步骤 {currentStep + 1} / {totalSteps} · {step?.title}
           </p>
         </div>
@@ -232,7 +231,8 @@ function StepAnimationPlayer({
 <meta charset="UTF-8">
 <style>
 * { margin:0; padding:0; box-sizing:border-box; }
-body { width:100%; height:100vh; overflow:hidden; background:#0a1628; font-family:system-ui,-apple-system,sans-serif; }
+body { width:100%; height:100vh; overflow:hidden; background:#0a1628; font-family:system-ui,-apple-system,sans-serif; animation:stepfadein 0.35s ease; }
+@keyframes stepfadein { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
 </style>
 </head>
 <body>

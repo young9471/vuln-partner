@@ -30,7 +30,9 @@ dist-ssr
 *.db
 *.sqlite
 *.sqlite3
-db/migrations/*.sql
+# E2E 截图产物（体积大，不入库；调试脚本保留）
+e2e-screenshots/anims/
+e2e-screenshots/smoke/
 # TypeScript cache
 *.tsbuildinfo
 # Build outputs

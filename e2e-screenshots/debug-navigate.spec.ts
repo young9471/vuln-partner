@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test } from '@playwright/test';
 
 test('debug navigate to student and find 预演员', async ({ page }) => {
   await page.goto('http://127.0.0.1:3002', { waitUntil: 'networkidle' });

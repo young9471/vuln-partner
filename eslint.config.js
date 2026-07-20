@@ -20,4 +20,12 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    // shadcn/ui 组件文件约定同时导出组件与变体/工具函数（如 buttonVariants），
+    // 这是其官方用法，故对该目录关闭 only-export-components 检查
+    files: ['src/components/ui/**/*.{ts,tsx}'],
+    rules: {
+      'react-refresh/only-export-components': 'off',
+    },
+  },
 ])

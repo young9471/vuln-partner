@@ -12,24 +12,6 @@ import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Cell
 } from "recharts";
 
-const radarData = [
-  { dim: "提问", score: 85 },
-  { dim: "纠错", score: 72 },
-  { dim: "操作", score: 90 },
-  { dim: "设计", score: 68 },
-  { dim: "知识", score: 78 },
-  { dim: "诚信", score: 95 },
-];
-
-const barData = [
-  { name: "提问能力", score: 85, fill: "#3b82f6" },
-  { name: "纠错能力", score: 72, fill: "#22c55e" },
-  { name: "操作能力", score: 90, fill: "#a855f7" },
-  { name: "设计能力", score: 68, fill: "#f97316" },
-  { name: "知识保持", score: 78, fill: "#06b6d4" },
-  { name: "学术诚信", score: 95, fill: "#ef4444" },
-];
-
 export default function DashboardPage() {
   const { user } = useAuth();
   const isTeacher = user?.role === "teacher" || user?.role === "admin";
@@ -58,6 +40,16 @@ export default function DashboardPage() {
     overallScore >= 60 ? { label: "高级", color: "text-emerald-600", bg: "bg-emerald-50 border-emerald-200" } :
     overallScore >= 40 ? { label: "中级", color: "text-amber-600", bg: "bg-amber-50 border-amber-200" } :
     { label: "初级", color: "text-slate-600", bg: "bg-slate-50 border-slate-200" };
+
+  // 学生端六维柱状图：与雷达图同源，取真实评估记录
+  const barDataStudent = [
+    { name: "提问能力", score: myRecord?.questioningAbility || 0, fill: "#3b82f6" },
+    { name: "纠错能力", score: myRecord?.errorCorrection || 0, fill: "#22c55e" },
+    { name: "操作能力", score: myRecord?.operationAbility || 0, fill: "#a855f7" },
+    { name: "设计能力", score: myRecord?.designAbility || 0, fill: "#f97316" },
+    { name: "知识保持", score: 100 - (myRecord?.knowledgeDecay || 0), fill: "#06b6d4" },
+    { name: "学术诚信", score: myRecord?.academicIntegrity || 0, fill: "#ef4444" },
+  ];
 
   return (
     <div className="space-y-8">
@@ -194,7 +186,7 @@ export default function DashboardPage() {
               { label: "发现漏洞", value: myAssessment?.vulnCount || 0, icon: Shield, color: "from-blue-500 to-blue-600", light: "bg-blue-50 text-blue-600", desc: "累计提交" },
               { label: "利用完整度", value: `${Math.round(myAssessment?.avgExploitCompleteness || 0)}%`, icon: CheckCircle, color: "from-emerald-500 to-emerald-600", light: "bg-emerald-50 text-emerald-600", desc: "代码质量" },
               { label: "提示词质量", value: `${Math.round(myAssessment?.avgPromptQuality || 0)}%`, icon: Brain, color: "from-purple-500 to-purple-600", light: "bg-purple-50 text-purple-600", desc: "AI交互" },
-              { label: "综合评分", value: myAssessment?.overallScore || 0, icon: Target, color: "from-amber-500 to-amber-600", light: "bg-amber-50 text-amber-600", desc: levelInfo.label },
+              { label: "学习评分", value: myAssessment?.overallScore || 0, icon: Target, color: "from-amber-500 to-amber-600", light: "bg-amber-50 text-amber-600", desc: ({ beginner: "初级", intermediate: "中级", advanced: "高级", expert: "专家级" } as Record<string, string>)[myAssessment?.level || ""] || "初级" },
             ].map((item) => (
               <Card key={item.label} className="card-hover border-0 shadow-sm overflow-hidden relative">
                 <div className={`absolute top-0 right-0 w-24 h-24 rounded-full -translate-y-8 translate-x-8 bg-gradient-to-br ${item.color} opacity-[0.07]`} />
@@ -225,13 +217,13 @@ export default function DashboardPage() {
               </CardHeader>
               <CardContent>
                 <ResponsiveContainer width="100%" height={260}>
-                  <BarChart data={barData}>
+                  <BarChart data={barDataStudent}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                     <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
                     <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} domain={[0, 100]} />
                     <Tooltip contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 20px rgba(0,0,0,0.1)' }} />
                     <Bar dataKey="score" radius={[6, 6, 0, 0]} maxBarSize={36}>
-                      {barData.map((entry, index) => (
+                      {barDataStudent.map((entry, index) => (
                         <Cell key={`cell-${index}`} fill={entry.fill} />
                       ))}
                     </Bar>

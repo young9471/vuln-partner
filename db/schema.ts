@@ -11,6 +11,7 @@ import {
   boolean,
   float,
   index,
+  uniqueIndex,
 } from "drizzle-orm/mysql-core";
 
 // ==================== 用户表 ====================
@@ -145,6 +146,8 @@ export const studyRecords = mysqlTable("study_records", {
   updatedAt: timestamp("updatedAt").defaultNow().notNull().$onUpdate(() => new Date()),
 }, (table) => [
   index("idx_study_student").on(table.studentId),
+  // 每个学生对每个知识原子仅一条记录，防止并发插入产生重复行
+  uniqueIndex("uniq_study_student_atom").on(table.studentId, table.atomId),
 ]);
 
 // ==================== 数字学员模块 ====================

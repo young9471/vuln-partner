@@ -96,57 +96,56 @@ export const learningRouter = createRouter({
   // 获取学习力评估
   myAssessment: authedQuery.query(async ({ ctx }) => {
     const db = getDb();
-    const [assessment] = await db.select().from(learningAssessments)
+    // 始终基于实时数据重新计算，保证统计与漏洞/日志列表一致
+    const vulns = await db.select().from(vulnDiscoveries)
+      .where(eq(vulnDiscoveries.studentId, ctx.user.id));
+    const logs = await db.select().from(promptLogs)
+      .where(eq(promptLogs.studentId, ctx.user.id));
+
+    const vulnCount = vulns.length;
+    const confirmedVulns = vulns.filter(v => v.status === "confirmed").length;
+    const avgExploit = vulnCount > 0
+      ? vulns.reduce((sum, v) => sum + (v.exploitCode ? 1 : 0), 0) / vulnCount * 100
+      : 0;
+    const successLogs = logs.filter(l => l.isSuccess).length;
+    const promptQuality = logs.length > 0 ? (successLogs / logs.length) * 100 : 0;
+
+    const overallScore = Math.min(100, Math.round(
+      (confirmedVulns * 20) + (avgExploit * 0.3) + (promptQuality * 0.2)
+    ));
+
+    let level = "beginner";
+    if (overallScore >= 80) level = "expert";
+    else if (overallScore >= 60) level = "advanced";
+    else if (overallScore >= 40) level = "intermediate";
+
+    // 同步快照到 learning_assessments 表（存在则更新，不存在则插入）
+    const [existing] = await db.select({ id: learningAssessments.id })
+      .from(learningAssessments)
       .where(eq(learningAssessments.studentId, ctx.user.id));
-    
-    if (!assessment) {
-      // 计算评估数据
-      const vulns = await db.select().from(vulnDiscoveries)
-        .where(eq(vulnDiscoveries.studentId, ctx.user.id));
-      const logs = await db.select().from(promptLogs)
-        .where(eq(promptLogs.studentId, ctx.user.id));
-      
-      const vulnCount = vulns.length;
-      const confirmedVulns = vulns.filter(v => v.status === "confirmed").length;
-      const avgExploit = vulnCount > 0 
-        ? vulns.reduce((sum, v) => sum + (v.exploitCode ? 1 : 0), 0) / vulnCount * 100
-        : 0;
-      const successLogs = logs.filter(l => l.isSuccess).length;
-      const promptQuality = logs.length > 0 ? (successLogs / logs.length) * 100 : 0;
-      
-      const overallScore = Math.round(
-        (confirmedVulns * 20) + (avgExploit * 0.3) + (promptQuality * 0.2)
-      );
-      
-      let level = "beginner";
-      if (overallScore >= 80) level = "expert";
-      else if (overallScore >= 60) level = "advanced";
-      else if (overallScore >= 40) level = "intermediate";
-      
+    const snapshot = {
+      vulnCount,
+      avgExploitCompleteness: avgExploit,
+      avgPromptQuality: promptQuality,
+      learningSpeed: promptQuality,
+      overallScore,
+      level: level as "beginner" | "intermediate" | "advanced" | "expert",
+      assessmentData: { confirmedVulns, totalLogs: logs.length, successLogs },
+    };
+    if (existing) {
+      await db.update(learningAssessments).set(snapshot)
+        .where(eq(learningAssessments.id, existing.id));
+    } else {
       await db.insert(learningAssessments).values({
         studentId: ctx.user.id,
-        vulnCount,
-        avgExploitCompleteness: avgExploit,
-        avgPromptQuality: promptQuality,
-        learningSpeed: promptQuality,
-        overallScore,
-        level: level as "beginner" | "intermediate" | "advanced" | "expert",
-        assessmentData: { confirmedVulns, totalLogs: logs.length, successLogs },
+        ...snapshot,
       });
-      
-      return {
-        studentId: ctx.user.id,
-        vulnCount,
-        avgExploitCompleteness: avgExploit,
-        avgPromptQuality: promptQuality,
-        learningSpeed: promptQuality,
-        overallScore,
-        level,
-        assessmentData: { confirmedVulns, totalLogs: logs.length, successLogs },
-      };
     }
-    
-    return assessment;
+
+    return {
+      studentId: ctx.user.id,
+      ...snapshot,
+    };
   }),
 
   // 教师：获取所有学生漏洞

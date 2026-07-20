@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components -- tRPC client 模块需同时导出 trpc 对象与 Provider */
 import { createTRPCReact } from "@trpc/react-query";
 import { httpBatchLink } from "@trpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

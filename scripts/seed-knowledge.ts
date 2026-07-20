@@ -455,23 +455,29 @@ async function seedKnowledgeAtoms() {
   console.log(`✅ 插入 ${knowledgeTree.atoms.length} 个知识原子\n`);
 
   // 验证
-  const [catCount] = await conn.execute("SELECT COUNT(*) as cnt FROM knowledge_categories");
-  const [atomCount] = await conn.execute("SELECT COUNT(*) as cnt FROM knowledge_atoms");
+  const [catRows] = await conn.execute<mysql.RowDataPacket[]>("SELECT COUNT(*) as cnt FROM knowledge_categories");
+  const [atomRows] = await conn.execute<mysql.RowDataPacket[]>("SELECT COUNT(*) as cnt FROM knowledge_atoms");
 
   console.log("=== 最终统计 ===");
-  console.log(`分类总数: ${catCount[0].cnt}`);
-  console.log(`知识原子总数: ${atomCount[0].cnt}`);
+  console.log(`分类总数: ${catRows[0]?.cnt ?? 0}`);
+  console.log(`知识原子总数: ${atomRows[0]?.cnt ?? 0}`);
 
   await conn.end();
   console.log("\n✅ 知识体系种子数据完成！");
 }
 
-seedKnowledgeAtoms().catch((e) => {
-  console.error("错误:", e);
-  process.exit(1);
-});
+// 仅当作为独立脚本直接运行时才执行 seed（被 db/seed.ts import 时不触发副作用）
+const isDirectRun =
+  !!process.argv[1] &&
+  import.meta.url.replace(/\\/g, "/").includes(
+    process.argv[1].replace(/\\/g, "/").replace(/\.(ts|tsx|js|mjs|cjs)$/, "")
+  );
+
+if (isDirectRun) {
+  seedKnowledgeAtoms().catch((e) => {
+    console.error("错误:", e);
+    process.exit(1);
+  });
+}
 
 export { knowledgeTree };
-  console.error("错误:", e);
-  process.exit(1);
-});

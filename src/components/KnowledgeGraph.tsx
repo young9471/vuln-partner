@@ -3,7 +3,7 @@ import { Sparkles, X, ZoomIn, ZoomOut, RotateCcw, Target } from "lucide-react";
 
 /* ── Types ──────────────────────────────────────────────────────── */
 
-interface GraphAtom {
+export interface GraphAtom {
   id: number;
   categoryId: number;
   title: string;
@@ -18,7 +18,7 @@ interface GraphAtom {
   promptTemplate?: string | null;
   estimatedTime?: number;
 }
-interface GraphCategory {
+export interface GraphCategory {
   id: number;
   name: string;
   parentId: number | null;
@@ -55,7 +55,7 @@ function domainOf(catId: number) {
   return DOMAINS.find((d) => catId >= d.range[0] && catId <= d.range[1]);
 }
 
-function getNodeColor(atom: GraphAtom, alpha = 1) {
+function getNodeColor(atom: GraphAtom) {
   const hexToRgba = (hex: string, a: number) => {
     const r = parseInt(hex.slice(1, 3), 16);
     const g = parseInt(hex.slice(3, 5), 16);
@@ -204,7 +204,7 @@ function buildLayout(atoms: GraphAtom[], edges: GraphEdge[], width: number, heig
 /* ── Main Component ─────────────────────────────────────────────── */
 
 export default function KnowledgeGraph({
-  atoms, categories, edges, onAtomClick,
+  atoms, edges, onAtomClick,
 }: KnowledgeGraphProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -223,12 +223,6 @@ export default function KnowledgeGraph({
     atoms.forEach((a) => m.set(a.id, a));
     return m;
   }, [atoms]);
-
-  const categoryMap = useMemo(() => {
-    const m = new Map<number, GraphCategory>();
-    categories.forEach((c) => m.set(c.id, c));
-    return m;
-  }, [categories]);
 
   // Stats by domain (not by lock status)
   const stats = useMemo(() => {
@@ -325,6 +319,9 @@ export default function KnowledgeGraph({
       n.y = Math.max(n.radius, Math.min(h - n.radius, n.y));
     });
   }, [edges]);
+
+  // 始终持有最新的 draw，供 rAF 自循环调用（避免在 draw 自身初始化中引用 draw）
+  const drawRef = useRef<() => void>(() => {});
 
   // Draw function
   const draw = useCallback(() => {
@@ -478,32 +475,66 @@ export default function KnowledgeGraph({
         ctx.fillText("⚡", node.x, node.y);
       }
 
-      // Label - root atoms get bold white label for visibility
+      // Label - 分层显示策略，避免密集节点下标签互相重叠
       if (!isDimmed) {
         const isRoot = atom.prerequisites.length === 0;
-        ctx.fillStyle = isHovered || isSelected ? "#E0E8F0" : isRoot ? "#FFFFFF" : "#7A8BA5";
-        ctx.font = isHovered || isSelected ? "bold 13px sans-serif" : isRoot ? "bold 12px sans-serif" : "11px sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "top";
-        ctx.fillText(atom.title, node.x, node.y + r + 8);
+        const zoom = offsetRef.current.zoom;
+        const hasProgress = atom.status === "completed" || atom.status === "in_progress";
+        // 悬停/选中始终显示；有学习状态的节点较早显示；根节点次之；其余仅放大后显示
+        const showLabel =
+          isHovered || isSelected ||
+          (hasProgress && zoom >= 0.7) ||
+          (isRoot && zoom >= 1.35) ||
+          zoom >= 1.8;
 
-        // Category badge on hover
-        if (isHovered) {
-          const category = getNodeCategory(atom);
-          const diffText = DIFF_LABEL[atom.difficulty] || "";
-          const badgeText = `${category} · ${diffText}`;
-          ctx.font = "10px sans-serif";
-          const badgeWidth = ctx.measureText(badgeText).width + 12;
+        if (showLabel) {
+          const emphasized = isHovered || isSelected;
+          // 按可用宽度截断过长标题，防止相邻标签连成一片
+          const maxWidth = emphasized ? 140 : 88;
+          let title = atom.title;
+          if (ctx.measureText(title).width > maxWidth) {
+            while (title.length > 1 && ctx.measureText(title + "…").width > maxWidth) {
+              title = title.slice(0, -1);
+            }
+            title += "…";
+          }
 
-          ctx.fillStyle = color + "30";
-          ctx.beginPath();
-          ctx.roundRect(node.x - badgeWidth / 2, node.y + r + 24, badgeWidth, 18, 4);
-          ctx.fill();
-
-          ctx.fillStyle = color;
+          ctx.font = emphasized ? "bold 13px sans-serif" : isRoot ? "bold 12px sans-serif" : "11px sans-serif";
           ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(badgeText, node.x, node.y + r + 33);
+          ctx.textBaseline = "top";
+          const labelY = node.y + r + 8;
+
+          if (emphasized) {
+            // 悬停/选中：加暗色底衬，保证在密集区域也可读
+            const w = ctx.measureText(title).width;
+            ctx.fillStyle = "rgba(10, 15, 26, 0.82)";
+            ctx.beginPath();
+            ctx.roundRect(node.x - w / 2 - 6, labelY - 3, w + 12, 18, 5);
+            ctx.fill();
+            ctx.fillStyle = "#E0E8F0";
+          } else {
+            ctx.fillStyle = isRoot ? "#FFFFFF" : "#7A8BA5";
+          }
+          ctx.fillText(title, node.x, labelY);
+
+          // Category badge on hover
+          if (isHovered) {
+            const category = getNodeCategory(atom);
+            const diffText = DIFF_LABEL[atom.difficulty] || "";
+            const badgeText = `${category} · ${diffText}`;
+            ctx.font = "10px sans-serif";
+            const badgeWidth = ctx.measureText(badgeText).width + 12;
+
+            ctx.fillStyle = color + "30";
+            ctx.beginPath();
+            ctx.roundRect(node.x - badgeWidth / 2, node.y + r + 30, badgeWidth, 18, 4);
+            ctx.fill();
+
+            ctx.fillStyle = color;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(badgeText, node.x, node.y + r + 39);
+          }
         }
       }
 
@@ -511,8 +542,14 @@ export default function KnowledgeGraph({
     });
 
     simulate();
-    animRef.current = requestAnimationFrame(draw);
+    // 通过 ref 引用最新的 draw，避免在自身初始化中直接引用 draw（TDZ）
+    animRef.current = requestAnimationFrame(() => drawRef.current());
   }, [edges, atomMap, selectedNode, simulate]);
+
+  // 同步最新 draw 到 ref
+  useEffect(() => {
+    drawRef.current = draw;
+  }, [draw]);
 
   // Initialize and start animation
   useEffect(() => {

@@ -52,8 +52,12 @@ export default function LearningPage() {
   const [showVulnDetail, setShowVulnDetail] = useState(false);
   const [promptContent, setPromptContent] = useState("");
   const [modelName, setModelName] = useState("deepseek");
-  const [formData, setFormData] = useState({
-    title: "", cveId: "", vulnType: "", severity: "medium" as const,
+  const [formData, setFormData] = useState<{
+    title: string; cveId: string; vulnType: string;
+    severity: "critical" | "high" | "medium" | "low";
+    description: string; exploitCode: string; proofOfConcept: string;
+  }>({
+    title: "", cveId: "", vulnType: "", severity: "medium",
     description: "", exploitCode: "", proofOfConcept: "",
   });
 
@@ -284,7 +288,7 @@ export default function LearningPage() {
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <Input placeholder="漏洞类型 *" value={formData.vulnType} onChange={(e) => setFormData({ ...formData, vulnType: e.target.value })} className="rounded-xl h-10" />
-                  <Select value={formData.severity} onValueChange={(v: any) => setFormData({ ...formData, severity: v })}>
+                  <Select value={formData.severity} onValueChange={(v: "critical" | "high" | "medium" | "low") => setFormData({ ...formData, severity: v })}>
                     <SelectTrigger className="rounded-xl h-10"><SelectValue placeholder="严重程度" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="critical">严重</SelectItem>

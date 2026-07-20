@@ -63,18 +63,22 @@ export default function AssessmentPage() {
     onSuccess: () => {
       utils.assessment.allAssessments.invalidate();
       utils.assessment.dashboardStats.invalidate();
+      utils.assessment.myAssessment.invalidate();
+      utils.learning.myAssessment.invalidate();
     },
   });
   const createIntegrity = trpc.assessment.createIntegrityCheck.useMutation({
     onSuccess: () => {
       utils.assessment.allIntegrityChecks.invalidate();
       utils.assessment.dashboardStats.invalidate();
+      utils.assessment.myAssessment.invalidate();
     },
   });
   const reviewIntegrity = trpc.assessment.reviewIntegrity.useMutation({
     onSuccess: () => {
       utils.assessment.allIntegrityChecks.invalidate();
       utils.assessment.dashboardStats.invalidate();
+      utils.assessment.myAssessment.invalidate();
     },
   });
   const markAtomCompleted = trpc.knowledge.teacher.markAtomCompleted.useMutation({

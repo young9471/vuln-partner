@@ -12,12 +12,17 @@ import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   BookOpen, Download, Plus, CheckCircle, Clock, Sparkles, Package, Layers,
-  GraduationCap, Lock, Unlock, Globe, Film, Trophy, Settings2, Save, X,
+  GraduationCap, Lock, Unlock, Globe, Film, Trophy, Settings2, Save,
 } from "lucide-react";
 import AnimationViewer from "@/components/AnimationViewer";
-import KnowledgeGraph from "@/components/KnowledgeGraph";
-import StudentProgression from "@/components/StudentProgression";
+import KnowledgeGraph, { type GraphAtom, type GraphCategory } from "@/components/KnowledgeGraph";
+import StudentProgression, { type LevelInfo } from "@/components/StudentProgression";
 import ErrorBoundary from "@/components/ErrorBoundary";
+
+type Difficulty = "easy" | "medium" | "hard";
+
+/** 详情弹窗所需的原子字段：图谱节点（GraphAtom）与列表行（atoms 查询结果）都满足该结构 */
+type AtomDetail = Pick<GraphAtom, "id" | "title" | "difficulty" | "content" | "promptTemplate" | "animationHtml">;
 
 const diffConfig: Record<string, { label: string; bg: string; text: string; border: string }> = {
   easy: { label: "入门", bg: "bg-emerald-50", text: "text-emerald-700", border: "border-emerald-200" },
@@ -47,18 +52,23 @@ export default function KnowledgePage() {
   const completeAtom = trpc.knowledge.completeAtom.useMutation();
   const updateAtomMeta = trpc.knowledge.updateAtomMeta.useMutation();
 
-  const [selectedAtom, setSelectedAtom] = useState<any>(null);
+  const [selectedAtom, setSelectedAtom] = useState<AtomDetail | null>(null);
   const [showAtomForm, setShowAtomForm] = useState(false);
   const [showPackForm, setShowPackForm] = useState(false);
   const [showPrereqManager, setShowPrereqManager] = useState(false);
   const [showAnimEditor, setShowAnimEditor] = useState(false);
   const [activeCategory, setActiveCategory] = useState<number | null>(null);
-  const [atomForm, setAtomForm] = useState({
+  const [atomForm, setAtomForm] = useState<{
+    categoryId: number; title: string; content: string; promptTemplate: string;
+    difficulty: Difficulty; tags: string; estimatedTime: number;
+  }>({
     categoryId: 0, title: "", content: "", promptTemplate: "",
-    difficulty: "medium" as const, tags: "", estimatedTime: 15,
+    difficulty: "medium", tags: "", estimatedTime: 15,
   });
-  const [packForm, setPackForm] = useState({
-    title: "", description: "", atomIds: [] as number[], difficulty: "medium" as const,
+  const [packForm, setPackForm] = useState<{
+    title: string; description: string; atomIds: number[]; difficulty: Difficulty;
+  }>({
+    title: "", description: "", atomIds: [], difficulty: "medium",
   });
   const [prereqForm, setPrereqForm] = useState({ atomId: 0, prereqIds: [] as number[] });
 
@@ -78,6 +88,7 @@ export default function KnowledgePage() {
             utils.knowledge.myStudyRecords.invalidate();
             utils.knowledge.studentProgress.invalidate();
             utils.knowledge.knowledgeGraph.invalidate();
+            utils.learning.myAssessment.invalidate();
           },
         });
       }
@@ -126,9 +137,13 @@ export default function KnowledgePage() {
       {
         onSuccess: (data) => {
           if (data.success) {
-            const bonus = data.categoryBonus > 0 ? ` + ${data.categoryBonus} 分类奖励` : "";
-            setXpToast(`+${data.xpGain} XP${bonus} | ${data.level.title} (Lv.${data.level.level})`);
+            const bonus = (data.categoryBonus ?? 0) > 0 ? ` + ${data.categoryBonus} 分类奖励` : "";
+            setXpToast(`+${data.xpGain} XP${bonus} | ${data.level?.title ?? ""} (Lv.${data.level?.level ?? 1})`);
             setTimeout(() => setXpToast(null), 3000);
+            utils.knowledge.myStudyRecords.invalidate();
+            utils.knowledge.studentProgress.invalidate();
+            utils.knowledge.knowledgeGraph.invalidate();
+            utils.learning.myAssessment.invalidate();
           }
           setSelectedAtom(null);
         },
@@ -228,8 +243,8 @@ export default function KnowledgePage() {
           <ErrorBoundary>
             {graphData && graphData.atoms.length > 0 ? (
               <KnowledgeGraph
-                atoms={graphData.atoms as any}
-                categories={graphData.categories as any}
+                atoms={graphData.atoms as GraphAtom[]}
+                categories={graphData.categories as GraphCategory[]}
                 edges={graphData.edges}
                 onAtomClick={(atom) => {
                   // graphData.atoms already contains full atom data
@@ -283,7 +298,7 @@ export default function KnowledgePage() {
                 <Textarea placeholder="知识内容" value={atomForm.content} onChange={(e) => setAtomForm({ ...atomForm, content: e.target.value })} rows={3} className="rounded-xl resize-none" />
                 <Textarea placeholder="提示词模板" value={atomForm.promptTemplate} onChange={(e) => setAtomForm({ ...atomForm, promptTemplate: e.target.value })} rows={2} className="rounded-xl font-mono text-xs bg-slate-50 resize-none" />
                 <div className="grid grid-cols-3 gap-3">
-                  <Select value={atomForm.difficulty} onValueChange={(v: any) => setAtomForm({ ...atomForm, difficulty: v })}>
+                  <Select value={atomForm.difficulty} onValueChange={(v: Difficulty) => setAtomForm({ ...atomForm, difficulty: v })}>
                     <SelectTrigger className="rounded-xl"><SelectValue /></SelectTrigger>
                     <SelectContent>{["easy", "medium", "hard"].map((d) => <SelectItem key={d} value={d}>{diffConfig[d].label}</SelectItem>)}</SelectContent>
                   </Select>
@@ -407,7 +422,7 @@ export default function KnowledgePage() {
               {progressData ? (
                 <StudentProgression
                   xp={progressData.xp}
-                  level={progressData.level as any}
+                  level={progressData.level as LevelInfo}
                   totalAtoms={progressData.totalAtoms}
                   completedCount={progressData.completedCount}
                   inProgressCount={progressData.inProgressCount}
@@ -433,7 +448,7 @@ export default function KnowledgePage() {
               <CardContent className="space-y-3">
                 <Input placeholder="标题" value={packForm.title} onChange={(e) => setPackForm({ ...packForm, title: e.target.value })} className="rounded-xl" />
                 <Textarea placeholder="描述" value={packForm.description} onChange={(e) => setPackForm({ ...packForm, description: e.target.value })} rows={2} className="rounded-xl resize-none" />
-                <Select value={packForm.difficulty} onValueChange={(v: any) => setPackForm({ ...packForm, difficulty: v })}>
+                <Select value={packForm.difficulty} onValueChange={(v: Difficulty) => setPackForm({ ...packForm, difficulty: v })}>
                   <SelectTrigger className="rounded-xl"><SelectValue /></SelectTrigger>
                   <SelectContent>{["easy", "medium", "hard"].map((d) => <SelectItem key={d} value={d}>{diffConfig[d].label}</SelectItem>)}</SelectContent>
                 </Select>

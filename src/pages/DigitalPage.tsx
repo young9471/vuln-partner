@@ -7,6 +7,18 @@ import { Badge } from "@/components/ui/badge";
 import {
   Brain, Send, User, Bot, Plus, X, Activity, Trash2,
 } from "lucide-react";
+import type { inferRouterOutputs } from "@trpc/server";
+import type { AppRouter } from "../../api/router";
+
+type RouterOutputs = inferRouterOutputs<AppRouter>;
+type ChatDetailData = NonNullable<RouterOutputs["digital"]["chatDetail"]>;
+
+/** digitalChats.messages JSON 列中的单条消息 */
+interface ChatMsg {
+  role: string;
+  content: string;
+  timestamp?: string;
+}
 
 /* ────────────────────────────
    Types & Roles
@@ -22,6 +34,16 @@ interface Role {
   color: string;
   glow: string;
 }
+
+// 各角色的破冰引导语
+const ROLE_SUGGESTIONS: Record<string, string[]> = {
+  pre_actor: ["带我预演一遍实验流程", "这个实验最容易踩哪些坑？", "帮我列一下自检检查点"],
+  virtual_classmate: ["咱们聊聊今天学的内容吧", "我有个观点想听听你的看法", "这个地方我没太想明白"],
+  layered_mentor: ["评估一下我现在的水平", "给我一点下一步的提示", "这道题卡住了，指点一下方向"],
+  defense_judge: ["开始模拟答辩提问吧", "帮我审查这份漏洞报告", "我的证据链有什么漏洞？"],
+  question_assistant: ["围绕栈溢出道几道题", "出一道中等难度的变式题", "帮我出一份单元测验"],
+  range_officer: ["给我一个入门靶场挑战", "提高一点难度试试", "这关过不去，给个提示"],
+};
 
 const ROLES: Role[] = [
   { id: "pre_actor", label: "预演员", shortLabel: "预演", icon: Brain, desc: "课前实验排练与瓶颈预测", detail: "在正式实验前，数字人模拟完整实验流程，提前暴露潜在瓶颈与操作误区，帮助学生建立正确的实验预期。", angle: 270, color: "#00f0ff", glow: "rgba(0,240,255,0.4)" },
@@ -347,7 +369,7 @@ function RobotAvatar({ activeRole }: { activeRole: string | null }) {
     };
     anim = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(anim);
-  }, [activeRole, accent]);
+  }, [activeRole, accent, role?.shortLabel]);
 
   return <canvas ref={canvasRef} style={{ width: 200, height: 200 }} />;
 }
@@ -508,21 +530,36 @@ function ChatInterface({ role, onBack }: { role: Role; onBack: () => void }) {
     },
   });
 
-  const [activeChat, setActiveChat] = useState<any>(null);
+  const [activeChat, setActiveChat] = useState<ChatDetailData | null>(null);
   const [messageInput, setMessageInput] = useState("");
   const [isAiTyping, setIsAiTyping] = useState(false);
+  // 两步删除确认（不用 window.confirm，iframe 沙箱环境下会被静默拦截）
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = useCallback(() => messagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), []);
   useEffect(() => { scrollToBottom(); }, [activeChat?.messages, isAiTyping, scrollToBottom]);
 
-  // Auto-create new chat on first open
+  // 确认态 3 秒未操作自动复位
   useEffect(() => {
-    if (!activeChat) {
+    if (confirmDeleteId === null) return;
+    const t = setTimeout(() => setConfirmDeleteId(null), 3000);
+    return () => clearTimeout(t);
+  }, [confirmDeleteId]);
+
+  // 进入角色：优先打开该角色最近的会话，没有才新建（避免每次进入都产生空会话）
+  useEffect(() => {
+    if (activeChat || myChats === undefined) return;
+    const existing = myChats.filter((c) => c.sessionType === role.id);
+    if (existing.length > 0) {
+      utils.digital.chatDetail.fetch({ id: existing[0].id }).then((detail) => {
+        if (detail) setActiveChat(detail);
+      });
+    } else {
       handleNewChat();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [role.id]);
+  }, [role.id, myChats]);
 
   const handleSend = async () => {
     if (!messageInput.trim() || !activeChat) return;
@@ -530,7 +567,7 @@ function ChatInterface({ role, onBack }: { role: Role; onBack: () => void }) {
     const userMsg = messageInput;
     setMessageInput("");
     setIsAiTyping(true);
-    const updatedMessages = [...(activeChat.messages as any[]), { role: "user", content: userMsg, timestamp: new Date().toISOString() }];
+    const updatedMessages = [...(activeChat.messages as ChatMsg[]), { role: "user", content: userMsg, timestamp: new Date().toISOString() }];
     setActiveChat({ ...activeChat, messages: updatedMessages });
     try {
       await sendMessage.mutateAsync({ chatId, message: userMsg });
@@ -549,14 +586,19 @@ function ChatInterface({ role, onBack }: { role: Role; onBack: () => void }) {
   };
 
   const handleDeleteChat = async (chatId: number) => {
-    if (!confirm("确定要删除该会话吗？删除后不可恢复。")) return;
+    // 第一次点击进入确认态，3 秒内再次点击才真正删除
+    if (confirmDeleteId !== chatId) {
+      setConfirmDeleteId(chatId);
+      return;
+    }
+    setConfirmDeleteId(null);
     await deleteChat.mutateAsync({ id: chatId });
     if (activeChat?.id === chatId) {
       setActiveChat(null);
     }
   };
 
-  const roleChats = myChats?.filter((c: any) => c.sessionType === role.id) ?? [];
+  const roleChats = myChats?.filter((c) => c.sessionType === role.id) ?? [];
 
   return (
     <div className="absolute inset-0 z-40 flex flex-col animate-fade-in-up">
@@ -575,8 +617,8 @@ function ChatInterface({ role, onBack }: { role: Role; onBack: () => void }) {
           </div>
           <ScrollArea className="flex-1">
             <div className="p-2 space-y-1">
-              {roleChats.map((chat: any) => {
-                const msgs = (chat.messages as any[]) || [];
+              {roleChats.map((chat) => {
+                const msgs = (chat.messages as ChatMsg[]) || [];
                 const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
                 const isActive = activeChat?.id === chat.id;
                 return (
@@ -587,10 +629,12 @@ function ChatInterface({ role, onBack }: { role: Role; onBack: () => void }) {
                     </button>
                     <button
                       onClick={(e) => { e.stopPropagation(); handleDeleteChat(chat.id); }}
-                      className="p-1 rounded-md hover:bg-red-500/20 hover:text-red-400 text-slate-600 flex-shrink-0"
-                      title="删除会话"
+                      className={`p-1 rounded-md flex-shrink-0 transition-colors ${confirmDeleteId === chat.id ? "bg-red-500/25 text-red-300" : "hover:bg-red-500/20 hover:text-red-400 text-slate-500"}`}
+                      title={confirmDeleteId === chat.id ? "再次点击确认删除" : "删除会话"}
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      {confirmDeleteId === chat.id
+                        ? <span className="block text-[10px] font-medium px-0.5 leading-4">确认</span>
+                        : <Trash2 className="w-3.5 h-3.5" />}
                     </button>
                   </div>
                 );
@@ -614,15 +658,43 @@ function ChatInterface({ role, onBack }: { role: Role; onBack: () => void }) {
                 </div>
                 <button
                   onClick={() => handleDeleteChat(activeChat.id)}
-                  className="p-1.5 rounded-md hover:bg-red-500/20 hover:text-red-400 text-slate-600 flex-shrink-0"
-                  title="删除当前会话"
+                  className={`p-1.5 rounded-md flex-shrink-0 transition-colors ${confirmDeleteId === activeChat.id ? "bg-red-500/25 text-red-300" : "hover:bg-red-500/20 hover:text-red-400 text-slate-500"}`}
+                  title={confirmDeleteId === activeChat.id ? "再次点击确认删除" : "删除当前会话"}
                 >
-                  <Trash2 className="w-4 h-4" />
+                  {confirmDeleteId === activeChat.id
+                    ? <span className="block text-[10px] font-medium px-0.5 leading-4">确认</span>
+                    : <Trash2 className="w-4 h-4" />}
                 </button>
               </div>
               <div className="flex-1 overflow-y-auto p-4 min-h-0">
+                {/* min-h-full + justify-end：短对话锚定在输入框上方（聊天应用惯例），长对话正常滚动 */}
+                <div className="min-h-full flex flex-col justify-end">
                 <div className="space-y-3">
-                  {(activeChat.messages as any[])?.map((msg: any, i: number) => (
+                  {((activeChat.messages as ChatMsg[]) ?? []).length === 0 && (
+                    <div className="flex flex-col items-center justify-center py-10 gap-4">
+                      <div className="w-14 h-14 rounded-2xl flex items-center justify-center border" style={{ borderColor: `${role.color}40`, background: `${role.color}10`, boxShadow: `0 0 24px ${role.color}20` }}>
+                        <role.icon className="w-7 h-7" style={{ color: role.color }} />
+                      </div>
+                      <div className="text-center max-w-sm">
+                        <p className="text-sm text-slate-300 font-medium">你好，我是{role.label}</p>
+                        <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">{role.desc}，随时开始。
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap justify-center gap-2 max-w-md">
+                        {(ROLE_SUGGESTIONS[role.id] || ["帮我梳理今天的学习目标", "讲解一个核心概念", "出一道练习题考考我"]).map((s: string) => (
+                          <button
+                            key={s}
+                            onClick={() => setMessageInput(s)}
+                            className="px-3 py-1.5 rounded-full text-xs border transition-colors hover:bg-white/10"
+                            style={{ borderColor: `${role.color}35`, color: `${role.color}CC`, background: `${role.color}0A` }}
+                          >
+                            {s}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {(activeChat.messages as ChatMsg[])?.map((msg, i: number) => (
                     <div key={i} className={`flex gap-2.5 ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
                       {msg.role === "assistant" && (
                         <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: `${role.color}15`, border: `1px solid ${role.color}30` }}>
@@ -655,6 +727,7 @@ function ChatInterface({ role, onBack }: { role: Role; onBack: () => void }) {
                     </div>
                   )}
                   <div ref={messagesEndRef} />
+                </div>
                 </div>
               </div>
               <div className="p-3 border-t flex gap-2" style={{ borderColor: `${role.color}15` }}>

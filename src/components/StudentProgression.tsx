@@ -7,7 +7,7 @@ import {
 
 interface CategoryProgress { categoryId: number; name: string; total: number; completed: number; percentage: number }
 interface Achievement { id: string; title: string; earned: boolean; icon: string }
-interface LevelInfo { level: number; xp: number; title: string; nextXp: number | null; progressToNext: number }
+export interface LevelInfo { level: number; xp: number; title: string; nextXp: number | null; progressToNext: number }
 interface StudentProgressionProps {
   xp: number; level: LevelInfo; totalAtoms: number;
   completedCount: number; inProgressCount: number; lockedCount: number;

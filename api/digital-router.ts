@@ -5,6 +5,13 @@ import { digitalChats, classroomMaterials, assignmentRecords } from "@db/schema"
 import { eq, desc, and } from "drizzle-orm";
 import { getAIProvider, getSystemPrompt, type ChatMessage } from "./lib/ai-service";
 
+/** digitalChats.messages JSON 列中存储的单条消息结构 */
+interface StoredChatMessage {
+  role: string;
+  content: string;
+  timestamp?: string;
+}
+
 export const digitalRouter = createRouter({
   // 获取课堂资料列表
   materials: authedQuery.query(async () => {
@@ -81,7 +88,7 @@ export const digitalRouter = createRouter({
 
       if (!chat) return { error: "Chat not found" };
 
-      const messages = [...(chat.messages as any[])];
+      const messages = [...(chat.messages as StoredChatMessage[])];
       messages.push({
         role: "user",
         content: input.message,
@@ -91,14 +98,14 @@ export const digitalRouter = createRouter({
       // Build chat history for AI provider (last 20 messages as context)
       const historyMessages: ChatMessage[] = messages
         .slice(-20)
-        .filter((m: any) => m.role === "user" || m.role === "assistant")
-        .map((m: any) => ({
+        .filter((m) => m.role === "user" || m.role === "assistant")
+        .map((m) => ({
           role: m.role as "user" | "assistant",
           content: m.content,
         }));
 
       // Prepend system prompt for this session type
-      const systemPrompt = getSystemPrompt(chat.sessionType || "qa");
+      const systemPrompt = getSystemPrompt(chat.sessionType || "question_assistant");
       const fullMessages: ChatMessage[] = [
         { role: "system", content: systemPrompt },
         ...historyMessages,
@@ -122,8 +129,14 @@ export const digitalRouter = createRouter({
         timestamp: new Date().toISOString(),
       });
 
+      // 首条用户消息时，用消息内容自动生成会话标题，避免列表里全是“新会话”
+      const isFirstUserMessage = (chat.messages as StoredChatMessage[]).filter((m) => m.role === "user").length === 0;
+      const autoTitle = isFirstUserMessage
+        ? input.message.replace(/\s+/g, " ").trim().slice(0, 16) || chat.title
+        : chat.title;
+
       await db.update(digitalChats)
-        .set({ messages, updatedAt: new Date() })
+        .set({ messages, title: autoTitle, updatedAt: new Date() })
         .where(eq(digitalChats.id, input.chatId));
 
       return { success: true, response: aiResponse };

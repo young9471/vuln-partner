@@ -5,7 +5,6 @@ import {
   users,
   knowledgeCategories,
   knowledgeAtoms,
-  studyPacks,
   vulnDiscoveries,
   promptLogs,
   digitalChats,
@@ -13,17 +12,9 @@ import {
   integrityChecks,
   learningAssessments,
   studyRecords,
-  assignmentRecords,
   classroomMaterials,
 } from "./schema";
-import {
-  sqlInjectionAnimation,
-  xssAnimation,
-  csrfAnimation,
-  fileUploadAnimation,
-  fuzzingAnimation,
-  binaryVulnAnimation,
-} from "./animations";
+import { stepAnimations } from "./step-animations";
 
 async function seed() {
   const db = getDb();
@@ -57,7 +48,7 @@ async function seed() {
       description: cat.description,
       parentId: cat.parentId,
       order: cat.order,
-    } as any);
+    } as typeof knowledgeCategories.$inferInsert);
   }
   console.log(`  → Inserted ${knowledgeTree.categories.length} categories`);
 
@@ -65,14 +56,7 @@ async function seed() {
   // 3. Knowledge atoms (full 105 from knowledge tree)
   // ─────────────────────────────────────────────
   console.log("  → Creating knowledge atoms...");
-  const animationMap: Record<number, string> = {
-    1: sqlInjectionAnimation,
-    2: xssAnimation,
-    3: csrfAnimation,
-    4: fileUploadAnimation,
-    5: fuzzingAnimation,
-    7: binaryVulnAnimation,
-  };
+  // 注意：分步动画在下方 4b 节统一写入（来源 db/step-animations/）。
   for (const atom of knowledgeTree.atoms) {
     await db.insert(knowledgeAtoms).values({
       id: atom.id,
@@ -85,8 +69,7 @@ async function seed() {
       estimatedTime: atom.time,
       order: atom.order,
       isPublished: true,
-      animationHtml: animationMap[atom.id] || undefined,
-    } as any);
+    } as typeof knowledgeAtoms.$inferInsert);
   }
   console.log(`  → Inserted ${knowledgeTree.atoms.length} knowledge atoms`);
 
@@ -123,6 +106,21 @@ async function seed() {
       .where(eq(knowledgeAtoms.id, atomId));
   }
   console.log(`  → Updated ${prerequisitesMap.length} atom prerequisites`);
+
+  // ─────────────────────────────────────────────
+  // 4b. Step animations (15 abstract atoms)
+  // ─────────────────────────────────────────────
+  // 分步动画内容统一在 db/step-animations/ 维护（index.ts 汇总），
+  // 此处按 atom_id 覆盖写入 animation_html，幂等可重复执行。
+  console.log("  → Seeding step animations...");
+  let animCount = 0;
+  for (const [atomIdStr, html] of Object.entries(stepAnimations)) {
+    await db.update(knowledgeAtoms)
+      .set({ animationHtml: html })
+      .where(eq(knowledgeAtoms.id, Number(atomIdStr)));
+    animCount++;
+  }
+  console.log(`  → Seeded ${animCount} step animations`);
 
   // ─────────────────────────────────────────────
   // 5. Vuln discoveries (students)
@@ -209,7 +207,7 @@ async function seed() {
   console.log("  → Creating digital chat sessions...");
   await db.insert(digitalChats).values([
     {
-      id: 1, studentId: 3, sessionType: "qa", title: "SQL注入答疑", materialId: null, isActive: true,
+      id: 1, studentId: 3, sessionType: "question_assistant", title: "SQL注入答疑", materialId: null, isActive: true,
       messages: [
         { role: "assistant", content: "你好！我是你的数字学员小安，今天想学习什么网络安全知识？", timestamp: "2026-01-10T09:00:00Z" },
         { role: "user",      content: "请问SQL注入和命令注入有什么区别？", timestamp: "2026-01-10T09:01:00Z" },
@@ -221,7 +219,7 @@ async function seed() {
       createdAt: new Date("2026-01-10T09:00:00"),
     },
     {
-      id: 2, studentId: 3, sessionType: "flip_case", title: "翻车案例：错误的XSS修复", materialId: null, isActive: true,
+      id: 2, studentId: 3, sessionType: "defense_judge", title: "翻车案例：错误的XSS修复", materialId: null, isActive: true,
       messages: [
         { role: "assistant", content: "🚗 翻车案例模式开启！\n\n今天我来扮演一个\"粗心开发者\"，下面是一段修复XSS漏洞的代码，里面藏着错误，请你来找茬！\n\n```javascript\n// 修复XSS漏洞的代码\nfunction renderComment(userInput) {\n  // 过滤<script>标签\n  let safe = userInput.replace(/<script>/g, '');\n  document.getElementById('comment').innerHTML = safe;\n}\n```\n\n请问：这段代码有什么问题？攻击者如何绕过？", timestamp: "2026-01-12T14:00:00Z" },
         { role: "user",      content: "只过滤了<script>标签，但还有很多其他XSS方式！", timestamp: "2026-01-12T14:02:00Z" },
@@ -231,7 +229,7 @@ async function seed() {
       createdAt: new Date("2026-01-12T14:00:00"),
     },
     {
-      id: 3, studentId: 4, sessionType: "assignment", title: "Web安全作业", materialId: null, isActive: false,
+      id: 3, studentId: 4, sessionType: "layered_mentor", title: "Web安全作业", materialId: null, isActive: false,
       messages: [
         { role: "assistant", content: "📝 作业生成完成！\n\n**《Web安全基础》单元作业**\n\n**题目1**（20分）：解释OWASP Top 10中注入漏洞的原理，并给出一个实际案例。\n\n**题目2**（30分）：分析以下代码的安全问题，给出修复方案：\n```php\n$id = $_GET['id'];\n$result = mysql_query(\"SELECT * FROM products WHERE id=$id\");\n```\n\n**题目3**（50分）：针对一个你熟悉的Web应用，编写一份完整的漏洞报告（可虚构场景）。", timestamp: "2026-01-08T10:00:00Z" },
       ],
@@ -239,7 +237,7 @@ async function seed() {
       createdAt: new Date("2026-01-08T10:00:00"),
     },
     {
-      id: 4, studentId: 6, sessionType: "case_study", title: "Log4Shell案例分析", materialId: null, isActive: true,
+      id: 4, studentId: 6, sessionType: "layered_mentor", title: "Log4Shell案例分析", materialId: null, isActive: true,
       messages: [
         { role: "assistant", content: "📚 今天我们来分析 CVE-2021-44228（Log4Shell）。\n\n**背景**：Apache Log4j2 的 JNDI 查找功能存在远程代码执行漏洞。\n\n**漏洞原理**：\nLog4j2 在记录日志时，会对 `${jndi:ldap://...}` 这样的表达式进行JNDI查找，攻击者可以控制JNDI服务器返回恶意类。\n\n请思考：如果你是攻击者，如何构造一个PoC来验证这个漏洞？", timestamp: "2026-02-05T09:00:00Z" },
         { role: "user",      content: "应该在HTTP请求的User-Agent头中注入payload", timestamp: "2026-02-05T09:05:00Z" },
@@ -248,7 +246,7 @@ async function seed() {
       context: { topic: "CVE案例分析", caseName: "Log4Shell" },
       createdAt: new Date("2026-02-05T09:00:00"),
     },
-  ]);
+  ] as Array<typeof digitalChats.$inferInsert>);
 
   // ─────────────────────────────────────────────
   // 9. Learning assessments (auto-calculated)
