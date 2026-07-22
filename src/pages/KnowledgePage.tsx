@@ -246,6 +246,8 @@ export default function KnowledgePage() {
                 atoms={graphData.atoms as GraphAtom[]}
                 categories={graphData.categories as GraphCategory[]}
                 edges={graphData.edges}
+                initialSelectedId={Number(new URLSearchParams(window.location.search).get("atom")) || null}
+                initialViewMode={(["explore", "path", "layer"] as const).find((m) => m === new URLSearchParams(window.location.search).get("mode")) ?? undefined}
                 onAtomClick={(atom) => {
                   // graphData.atoms already contains full atom data
                   setSelectedAtom(atom);

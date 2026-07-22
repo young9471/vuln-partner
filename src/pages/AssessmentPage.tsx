@@ -115,7 +115,11 @@ export default function AssessmentPage() {
             </div>
             考核评估
           </h1>
-          <p className="text-slate-500 text-sm mt-1.5">六维评估体系：提问能力、纠错能力、操作能力、设计能力、知识衰减、学术诚信</p>
+          <p className="text-slate-500 text-sm mt-1.5">
+            {isTeacher
+              ? "评估与诚信管理 · 学生六维能力明细 · 知识进度追踪"
+              : "我的六维能力明细 · 最近一次评估数据（概览见仪表盘）"}
+          </p>
         </div>
         {isTeacher && (
           <div className="flex gap-2.5">
@@ -142,6 +146,10 @@ export default function AssessmentPage() {
                 <div className="mt-3 px-4 py-1.5 rounded-full bg-white/10 text-amber-400 text-sm font-semibold border border-amber-400/20">
                   {overallScore >= 80 ? "专家级" : overallScore >= 60 ? "高级" : overallScore >= 40 ? "中级" : "初级"}
                 </div>
+                {/* 最近一次评估时间（学生仅可查询自己的最新评估记录） */}
+                <p className="mt-3 text-[11px] text-white/40">
+                  最近一次评估：{myRecord.createdAt ? new Date(myRecord.createdAt).toLocaleString("zh-CN") : "暂无"}
+                </p>
               </CardContent>
             </Card>
 
@@ -306,7 +314,8 @@ export default function AssessmentPage() {
         </Card>
       )}
 
-      {/* Tabs */}
+      {/* Tabs（仅教师：评估记录/诚信检测/知识进度管理） */}
+      {isTeacher && (
       <Tabs defaultValue="assessments" className="space-y-4">
         <TabsList className="bg-white border shadow-sm p-1 rounded-xl h-10">
           <TabsTrigger value="assessments" className="rounded-lg gap-1.5 text-xs font-medium data-[state=active]:bg-slate-900 data-[state=active]:text-white"><ClipboardCheck className="h-3.5 w-3.5" /> 评估记录</TabsTrigger>
@@ -448,6 +457,7 @@ export default function AssessmentPage() {
           </Card>
         </TabsContent>
       </Tabs>
+      )}
 
       {/* Student Atom Detail Dialog */}
       <Dialog open={selectedStudentId !== null} onOpenChange={() => setSelectedStudentId(null)}>

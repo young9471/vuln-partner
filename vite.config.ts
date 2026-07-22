@@ -13,6 +13,8 @@ export default defineConfig({
   server: {
     port: 3001,
     strictPort: true,
+    // 允许 Cloudflare 快速隧道的临时域名（公网分享演示用）
+    allowedHosts: [".trycloudflare.com"],
   },
   resolve: {
     alias: {

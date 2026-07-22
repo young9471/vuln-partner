@@ -1,5 +1,7 @@
 import { useRef, useEffect, useState, useCallback, useMemo } from "react";
-import { Sparkles, X, ZoomIn, ZoomOut, RotateCcw, Target } from "lucide-react";
+import { Sparkles, X, ZoomIn, ZoomOut, RotateCcw, Target, Compass, Route, Layers } from "lucide-react";
+import { trpc } from "@/providers/trpc";
+import { DOMAINS, domainOf } from "@/lib/domains";
 
 /* ── Types ──────────────────────────────────────────────────────── */
 
@@ -33,36 +35,38 @@ interface KnowledgeGraphProps {
   categories: GraphCategory[];
   edges: GraphEdge[];
   onAtomClick: (atom: GraphAtom) => void;
+  /** 深链初始选中（如 ?atom=45），仅挂载时生效 */
+  initialSelectedId?: number | null;
+  /** 深链初始视图模式（如 ?mode=path），仅挂载时生效 */
+  initialViewMode?: ViewMode;
 }
 
-/* ── Constants ──────────────────────────────────────────────────── */
+/** 图谱视图模式：自由探索（力导向）/ 学习路径 / 层级视图 */
+type ViewMode = "explore" | "path" | "layer";
 
-const DOMAINS = [
-  { label: "基础知识", color: "#00E5FF", range: [11, 15] as const },
-  { label: "逆向工程", color: "#4A9EFF", range: [21, 25] as const },
-  { label: "漏洞利用", color: "#FF5252", range: [31, 37] as const },
-  { label: "安全防御", color: "#00C9A7", range: [41, 45] as const },
-  { label: "实战应用", color: "#FFB300", range: [51, 54] as const },
+const VIEW_MODES: { key: ViewMode; label: string; icon: typeof Compass }[] = [
+  { key: "explore", label: "自由探索", icon: Compass },
+  { key: "path", label: "学习路径", icon: Route },
+  { key: "layer", label: "层级视图", icon: Layers },
 ];
+
+/* ── Constants ──────────────────────────────────────────────────── */
 
 const DIFF_SIZE: Record<string, number> = { easy: 22, medium: 18, hard: 14 };
 const ROOT_SIZE_BONUS = 6; // Root atoms (no prereqs) are larger
 const DIFF_LABEL: Record<string, string> = { easy: "入门", medium: "进阶", hard: "挑战" };
+const DIFF_RANK: Record<string, number> = { easy: 0, medium: 1, hard: 2 };
 
 /* ── Helpers ────────────────────────────────────────────────────── */
 
-function domainOf(catId: number) {
-  return DOMAINS.find((d) => catId >= d.range[0] && catId <= d.range[1]);
+function hexToRgba(hex: string, a: number) {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
 }
 
 function getNodeColor(atom: GraphAtom) {
-  const hexToRgba = (hex: string, a: number) => {
-    const r = parseInt(hex.slice(1, 3), 16);
-    const g = parseInt(hex.slice(3, 5), 16);
-    const b = parseInt(hex.slice(5, 7), 16);
-    return `rgba(${r}, ${g}, ${b}, ${a})`;
-  };
-
   if (atom.status === "completed") return "#00C9A7";
   if (atom.status === "in_progress") return "#FFB300";
   const dom = domainOf(atom.categoryId);
@@ -96,6 +100,16 @@ interface NodePos {
   radius: number;
 }
 
+/** 层级视图的层信息（深度 → 层中心 y 坐标），供绘制分隔线与层标签 */
+interface LayerInfo {
+  depth: number;
+  y: number;
+}
+
+function nodeRadius(a: GraphAtom) {
+  return (DIFF_SIZE[a.difficulty] || 20) + (a.prerequisites.length === 0 ? ROOT_SIZE_BONUS : 0);
+}
+
 function buildLayout(atoms: GraphAtom[], edges: GraphEdge[], width: number, height: number) {
   const nodes = atoms.map((a) => ({
     id: a.id,
@@ -103,7 +117,7 @@ function buildLayout(atoms: GraphAtom[], edges: GraphEdge[], width: number, heig
     y: Math.random() * height * 0.6 + height * 0.2,
     vx: 0,
     vy: 0,
-    radius: (DIFF_SIZE[a.difficulty] || 20) + (a.prerequisites.length === 0 ? ROOT_SIZE_BONUS : 0),
+    radius: nodeRadius(a),
   }));
 
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
@@ -201,28 +215,158 @@ function buildLayout(atoms: GraphAtom[], edges: GraphEdge[], width: number, heig
   return nodes;
 }
 
+/** 层级视图布局：按前置深度分层，L0 在顶部，同层节点均匀水平分布 */
+function buildLayerLayout(
+  atoms: GraphAtom[],
+  depthMap: Map<number, number>,
+  width: number,
+  height: number,
+): { nodes: NodePos[]; layers: LayerInfo[] } {
+  const maxDepth = Math.max(0, ...atoms.map((a) => depthMap.get(a.id) ?? 0));
+  const layerGap = Math.max(120, Math.min(170, (height - 180) / Math.max(maxDepth, 1)));
+  const topY = 80;
+  const padX = 70;
+
+  const layers: LayerInfo[] = [];
+  for (let d = 0; d <= maxDepth; d++) {
+    layers.push({ depth: d, y: topY + d * layerGap });
+  }
+
+  // 同层内按难度 → 标题排序，保证阅读顺序稳定
+  const byLayer = new Map<number, GraphAtom[]>();
+  atoms.forEach((a) => {
+    const d = depthMap.get(a.id) ?? 0;
+    if (!byLayer.has(d)) byLayer.set(d, []);
+    byLayer.get(d)!.push(a);
+  });
+
+  const nodes: NodePos[] = [];
+  byLayer.forEach((list, d) => {
+    list.sort((a, b) => {
+      const dr = (DIFF_RANK[a.difficulty] ?? 1) - (DIFF_RANK[b.difficulty] ?? 1);
+      return dr !== 0 ? dr : a.title.localeCompare(b.title, "zh");
+    });
+    const y = topY + d * layerGap;
+    list.forEach((a, i) => {
+      const x = padX + ((width - padX * 2) * (i + 1)) / (list.length + 1);
+      nodes.push({ id: a.id, x, y, vx: 0, vy: 0, radius: nodeRadius(a) });
+    });
+  });
+
+  return { nodes, layers };
+}
+
 /* ── Main Component ─────────────────────────────────────────────── */
 
 export default function KnowledgeGraph({
-  atoms, edges, onAtomClick,
+  atoms, edges, onAtomClick, initialSelectedId = null, initialViewMode,
 }: KnowledgeGraphProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const nodesRef = useRef<NodePos[]>([]);
+  const layersRef = useRef<LayerInfo[]>([]);
   const animRef = useRef<number>(0);
   const hoverRef = useRef<number | null>(null);
   const dragRef = useRef<number | null>(null);
   const offsetRef = useRef({ x: 0, y: 0, zoom: 1 });
   const panRef = useRef({ dragging: false, lastX: 0, lastY: 0, hasMoved: false });
-  const [selectedNode, setSelectedNode] = useState<number | null>(null);
+  const [selectedNode, setSelectedNode] = useState<number | null>(
+    initialSelectedId != null && atoms.some((a) => a.id === initialSelectedId) ? initialSelectedId : null
+  );
+  const [viewMode, setViewMode] = useState<ViewMode>(initialViewMode ?? "explore");
   const [tooltip, setTooltip] = useState<{ x: number; y: number; node: GraphAtom } | null>(null);
   const [zoomDisplay, setZoomDisplay] = useState(100);
+
+  // 推荐下一步（面板顶部区块）
+  const { data: recommended } = trpc.knowledge.learningPath.useQuery({ limit: 3 });
 
   const atomMap = useMemo(() => {
     const m = new Map<number, GraphAtom>();
     atoms.forEach((a) => m.set(a.id, a));
     return m;
   }, [atoms]);
+
+  // 每个节点的前置深度（到根的最长路径），带环防御
+  const depthMap = useMemo(() => {
+    const cache = new Map<number, number>();
+    const visiting = new Set<number>();
+    const dfs = (id: number): number => {
+      const cached = cache.get(id);
+      if (cached !== undefined) return cached;
+      if (visiting.has(id)) return 0; // 前置关系成环时截断，避免死循环
+      visiting.add(id);
+      const atom = atomMap.get(id);
+      let d = 0;
+      if (atom) {
+        for (const p of atom.prerequisites) {
+          if (atomMap.has(p)) d = Math.max(d, dfs(p) + 1);
+        }
+      }
+      visiting.delete(id);
+      cache.set(id, d);
+      return d;
+    };
+    atoms.forEach((a) => dfs(a.id));
+    return cache;
+  }, [atoms, atomMap]);
+
+  // 选中节点的完整祖先链（学习路径）+ 后继链（学会后能解锁什么）
+  const pathInfo = useMemo(() => {
+    if (!selectedNode) return null;
+
+    // 递归回溯全部前置祖先
+    const ancestors = new Set<number>();
+    const visit = (id: number) => {
+      if (ancestors.has(id)) return;
+      ancestors.add(id);
+      const atom = atomMap.get(id);
+      atom?.prerequisites.forEach((p) => {
+        if (atomMap.has(p)) visit(p);
+      });
+    };
+    visit(selectedNode);
+
+    // 学习顺序：深度升序（根在前），同层按难度 easy < medium < hard
+    const order = [...ancestors].sort((a, b) => {
+      const dd = (depthMap.get(a) ?? 0) - (depthMap.get(b) ?? 0);
+      if (dd !== 0) return dd;
+      const dr = (DIFF_RANK[atomMap.get(a)?.difficulty ?? "medium"] ?? 1)
+        - (DIFF_RANK[atomMap.get(b)?.difficulty ?? "medium"] ?? 1);
+      return dr !== 0 ? dr : a - b;
+    });
+
+    // 后继链：从选中节点沿边向下可达的全部节点
+    const childMap = new Map<number, number[]>();
+    edges.forEach((e) => {
+      if (!childMap.has(e.from)) childMap.set(e.from, []);
+      childMap.get(e.from)!.push(e.to);
+    });
+    const successors = new Set<number>();
+    const walk = (id: number) => {
+      for (const c of childMap.get(id) ?? []) {
+        if (ancestors.has(c) || successors.has(c)) continue;
+        successors.add(c);
+        walk(c);
+      }
+    };
+    walk(selectedNode);
+
+    // 路径边 / 后继边集合（"from-to" 字符串 key）
+    const edgeSet = new Set<string>();
+    const succEdgeSet = new Set<string>();
+    edges.forEach((e) => {
+      if (ancestors.has(e.from) && ancestors.has(e.to)) {
+        edgeSet.add(`${e.from}-${e.to}`);
+      } else {
+        const inSuccChain = (id: number) => id === selectedNode || successors.has(id);
+        if (inSuccChain(e.from) && inSuccChain(e.to)) {
+          succEdgeSet.add(`${e.from}-${e.to}`);
+        }
+      }
+    });
+
+    return { order, ancestors, successors, edgeSet, succEdgeSet };
+  }, [selectedNode, atomMap, edges, depthMap]);
 
   // Stats by domain (not by lock status)
   const stats = useMemo(() => {
@@ -237,16 +381,23 @@ export default function KnowledgeGraph({
     return { total: atoms.length, done, active, domainStats, pct: atoms.length ? Math.round((done / atoms.length) * 100) : 0 };
   }, [atoms]);
 
-  // Initialize layout
+  // Initialize layout（层级视图用静态分层布局，其余模式用力导向布局）
   const initGraph = useCallback(() => {
     const container = containerRef.current;
     if (!container) return;
     const w = container.offsetWidth;
     const h = container.offsetHeight;
     if (w > 0 && h > 0) {
-      nodesRef.current = buildLayout(atoms, edges, w, h);
+      if (viewMode === "layer") {
+        const { nodes, layers } = buildLayerLayout(atoms, depthMap, w, h);
+        nodesRef.current = nodes;
+        layersRef.current = layers;
+      } else {
+        nodesRef.current = buildLayout(atoms, edges, w, h);
+        layersRef.current = [];
+      }
     }
-  }, [atoms, edges]);
+  }, [atoms, edges, viewMode, depthMap]);
 
   // Get mouse position in canvas coordinates
   const getMousePos = useCallback((e: React.MouseEvent | MouseEvent) => {
@@ -260,7 +411,7 @@ export default function KnowledgeGraph({
     };
   }, []);
 
-  // Physics simulation
+  // Physics simulation（层级视图下不调用，保持静态）
   const simulate = useCallback(() => {
     const nodes = nodesRef.current;
     const container = containerRef.current;
@@ -357,6 +508,56 @@ export default function KnowledgeGraph({
     const selected = selectedNode;
     const hovered = hoverRef.current;
 
+    // ── 领域底纹：按节点簇边界画淡色圆角矩形 + 领域名水印 ──
+    if (viewMode !== "path") {
+      DOMAINS.forEach((d) => {
+        const dn = nodes.filter((n) => {
+          const atom = atomMap.get(n.id);
+          return atom && domainOf(atom.categoryId)?.label === d.label;
+        });
+        if (dn.length === 0) return;
+        const pad = 50;
+        const minX = Math.min(...dn.map((n) => n.x - n.radius)) - pad;
+        const maxX = Math.max(...dn.map((n) => n.x + n.radius)) + pad;
+        const minY = Math.min(...dn.map((n) => n.y - n.radius)) - pad;
+        const maxY = Math.max(...dn.map((n) => n.y + n.radius)) + pad;
+        ctx.beginPath();
+        ctx.roundRect(minX, minY, maxX - minX, maxY - minY, 24);
+        ctx.fillStyle = hexToRgba(d.color, 0.05);
+        ctx.fill();
+        // 领域名水印（左上角）
+        ctx.font = "bold 15px sans-serif";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        ctx.fillStyle = hexToRgba(d.color, 0.3);
+        ctx.fillText(d.label, minX + 14, minY + 10);
+      });
+    }
+
+    // ── 层级视图：层分隔线与层标签 ──
+    if (viewMode === "layer" && layersRef.current.length > 0) {
+      const layers = layersRef.current;
+      ctx.font = "bold 13px sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      layers.forEach((l, i) => {
+        // 层与层之间的淡分隔线
+        if (i > 0) {
+          const sepY = (layers[i - 1].y + l.y) / 2;
+          ctx.beginPath();
+          ctx.moveTo(20, sepY);
+          ctx.lineTo(w - 20, sepY);
+          ctx.strokeStyle = "rgba(30, 58, 95, 0.4)";
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 6]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        ctx.fillStyle = "rgba(122, 139, 165, 0.7)";
+        ctx.fillText(l.depth === 0 ? "L0 基础" : `L${l.depth}`, 22, l.y);
+      });
+    }
+
     // Draw edges first (behind nodes)
     edges.forEach((e) => {
       const from = nodes.find((n) => n.id === e.from);
@@ -366,29 +567,78 @@ export default function KnowledgeGraph({
       const target = atomMap.get(e.to);
       if (!target) return;
 
-      const isHighlighted = selected && (e.from === selected || e.to === selected);
-      const isDimmed = selected && !isHighlighted;
+      const isPathEdge = pathInfo?.edgeSet.has(`${e.from}-${e.to}`) ?? false;
+      const isSuccEdge = pathInfo?.succEdgeSet.has(`${e.from}-${e.to}`) ?? false;
+      const isDimmed = !!pathInfo && !isPathEdge && !isSuccEdge;
 
       ctx.beginPath();
-      ctx.moveTo(from.x, from.y);
-      ctx.lineTo(to.x, to.y);
+      if (viewMode === "layer") {
+        // 层级视图：自上而下的平滑贝塞尔曲线
+        const midY = (from.y + to.y) / 2;
+        ctx.moveTo(from.x, from.y);
+        ctx.bezierCurveTo(from.x, midY, to.x, midY, to.x, to.y);
+      } else {
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(to.x, to.y);
+      }
+
+      if (isPathEdge) {
+        // 路径边：发光加粗 + 流动粒子
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = "rgba(0,229,255,0.8)";
+        ctx.strokeStyle = "rgba(0,229,255,0.9)";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.restore();
+
+        // 沿边流动的高亮粒子
+        const t = (Date.now() % 1800) / 1800;
+        for (let k = 0; k < 2; k++) {
+          const p = (t + k / 2) % 1;
+          const px = from.x + (to.x - from.x) * p;
+          const py = from.y + (to.y - from.y) * p;
+          ctx.save();
+          ctx.shadowBlur = 8;
+          ctx.shadowColor = "#00E5FF";
+          ctx.beginPath();
+          ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+          ctx.fillStyle = "#A5F3FC";
+          ctx.fill();
+          ctx.restore();
+        }
+        return;
+      }
+
+      if (isSuccEdge) {
+        // 后继链边：较淡的虚线高亮（学会后可解锁的方向）
+        ctx.setLineDash([6, 5]);
+        ctx.strokeStyle = "rgba(0,229,255,0.45)";
+        ctx.lineWidth = 1.8;
+        ctx.globalAlpha = 0.7;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+        return;
+      }
 
       if (target.isLocked) {
         ctx.setLineDash([8, 4]);
         ctx.lineDashOffset = -(Date.now() * 0.05) % 24;
-        ctx.strokeStyle = isHighlighted ? "rgba(0,229,255,0.5)" : "#1E3A5F";
-        ctx.lineWidth = isHighlighted ? 2.5 : 1.5;
+        ctx.strokeStyle = selected && !isDimmed ? "rgba(0,229,255,0.5)" : "#1E3A5F";
+        ctx.lineWidth = 1.5;
       } else if (target.status === "completed") {
         ctx.setLineDash([]);
-        ctx.strokeStyle = isHighlighted ? "rgba(0,229,255,0.6)" : "rgba(0,229,255,0.25)";
-        ctx.lineWidth = isHighlighted ? 2.5 : 1.5;
+        ctx.strokeStyle = "rgba(0,229,255,0.25)";
+        ctx.lineWidth = 1.5;
       } else {
         ctx.setLineDash([]);
-        ctx.strokeStyle = isHighlighted ? "rgba(74,158,255,0.5)" : "rgba(30,58,95,0.35)";
-        ctx.lineWidth = isHighlighted ? 2 : 1;
+        ctx.strokeStyle = "rgba(30,58,95,0.35)";
+        ctx.lineWidth = 1;
       }
 
-      ctx.globalAlpha = isDimmed ? 0.15 : 1;
+      ctx.globalAlpha = isDimmed ? 0.1 : 1;
       ctx.stroke();
       ctx.setLineDash([]);
     });
@@ -404,23 +654,23 @@ export default function KnowledgeGraph({
       const glowColor = getNodeGlowColor(atom);
       const isSelected = selected === node.id;
       const isHovered = hovered === node.id;
-      const isNeighbor = selected && edges.some(
-        (e) => (e.from === selected && e.to === node.id) || (e.to === selected && e.from === node.id)
-      );
-      const isDimmed = selected && !isSelected && !isNeighbor;
+      const isOnPath = pathInfo?.ancestors.has(node.id) ?? false;
+      const isSuccessor = pathInfo?.successors.has(node.id) ?? false;
+      // 有选中节点时：路径节点全亮，后继链节点较淡高亮，其余压暗到 ~10%
+      const isDimmed = !!pathInfo && !isOnPath && !isSuccessor;
 
-      ctx.globalAlpha = isDimmed ? 0.25 : 1;
+      ctx.globalAlpha = isDimmed ? 0.1 : isSuccessor ? 0.6 : 1;
       const r = node.radius * (isHovered || isSelected ? 1.2 : 1);
 
       // Glow effect - root atoms get stronger glow
-      if (isSelected || isHovered || !atom.isLocked) {
+      if (isSelected || isHovered || isOnPath || !atom.isLocked) {
         ctx.save();
         const isRoot = atom.prerequisites.length === 0;
-        ctx.shadowBlur = isRoot ? 35 : atom.isLocked ? 10 : 25;
-        ctx.shadowColor = glowColor;
+        ctx.shadowBlur = isOnPath ? 30 : isRoot ? 35 : atom.isLocked ? 10 : 25;
+        ctx.shadowColor = isOnPath ? "rgba(0,229,255,0.7)" : glowColor;
         ctx.beginPath();
         ctx.arc(node.x, node.y, r + (isRoot ? 8 : 5), 0, Math.PI * 2);
-        ctx.fillStyle = glowColor;
+        ctx.fillStyle = isOnPath ? "rgba(0,229,255,0.25)" : glowColor;
         ctx.fill();
         ctx.restore();
       }
@@ -439,9 +689,11 @@ export default function KnowledgeGraph({
         ctx.fillStyle = atom.isLocked ? color : color + "25";
       }
       ctx.fill();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = isSelected || isHovered ? 3 : isRoot ? 2 : 1.5;
+      ctx.strokeStyle = isOnPath ? "#00E5FF" : color;
+      ctx.lineWidth = isSelected || isHovered || isOnPath ? 3 : isRoot ? 2 : 1.5;
+      if (isSuccessor) ctx.setLineDash([4, 4]); // 后继链节点用虚线描边区分
       ctx.stroke();
+      ctx.setLineDash([]);
 
       // Progress inner for completed/in-progress
       if (atom.status === "completed" || atom.status === "in_progress") {
@@ -473,22 +725,57 @@ export default function KnowledgeGraph({
       } else if (atom.status === "in_progress") {
         ctx.fillStyle = "#FFB300";
         ctx.fillText("⚡", node.x, node.y);
+      } else if (atom.isLocked) {
+        // 未解锁节点中心画小锁图标
+        const s = Math.max(6, r * 0.42);
+        ctx.strokeStyle = "rgba(122,139,165,0.9)";
+        ctx.fillStyle = "rgba(122,139,165,0.9)";
+        ctx.lineWidth = 1.5;
+        // 锁梁
+        ctx.beginPath();
+        ctx.arc(node.x, node.y - s * 0.15, s * 0.42, Math.PI, 0);
+        ctx.stroke();
+        // 锁体
+        ctx.beginPath();
+        ctx.roundRect(node.x - s * 0.5, node.y - s * 0.15, s, s * 0.75, 2);
+        ctx.fill();
+      }
+
+      // 路径序号徽章（自由探索 / 学习路径模式下显示学习顺序）
+      if (isOnPath && pathInfo && viewMode !== "layer") {
+        const idx = pathInfo.order.indexOf(node.id) + 1;
+        const bx = node.x;
+        const by = node.y - r - 12;
+        ctx.save();
+        ctx.shadowBlur = 8;
+        ctx.shadowColor = "rgba(0,229,255,0.8)";
+        ctx.beginPath();
+        ctx.arc(bx, by, 9, 0, Math.PI * 2);
+        ctx.fillStyle = isSelected ? "#00E5FF" : "rgba(0,229,255,0.85)";
+        ctx.fill();
+        ctx.restore();
+        ctx.fillStyle = "#050505";
+        ctx.font = "bold 11px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(idx), bx, by + 0.5);
       }
 
       // Label - 分层显示策略，避免密集节点下标签互相重叠
       if (!isDimmed) {
-        const isRoot = atom.prerequisites.length === 0;
+        const isRootNode = atom.prerequisites.length === 0;
         const zoom = offsetRef.current.zoom;
         const hasProgress = atom.status === "completed" || atom.status === "in_progress";
-        // 悬停/选中始终显示；有学习状态的节点较早显示；根节点次之；其余仅放大后显示
+        // 层级视图节点分布均匀，标签常显；其余模式沿用分层显示策略
         const showLabel =
-          isHovered || isSelected ||
+          viewMode === "layer" ||
+          isHovered || isSelected || isOnPath ||
           (hasProgress && zoom >= 0.7) ||
-          (isRoot && zoom >= 1.35) ||
+          (isRootNode && zoom >= 1.35) ||
           zoom >= 1.8;
 
         if (showLabel) {
-          const emphasized = isHovered || isSelected;
+          const emphasized = isHovered || isSelected || isOnPath;
           // 按可用宽度截断过长标题，防止相邻标签连成一片
           const maxWidth = emphasized ? 140 : 88;
           let title = atom.title;
@@ -499,21 +786,21 @@ export default function KnowledgeGraph({
             title += "…";
           }
 
-          ctx.font = emphasized ? "bold 13px sans-serif" : isRoot ? "bold 12px sans-serif" : "11px sans-serif";
+          ctx.font = emphasized ? "bold 13px sans-serif" : isRootNode ? "bold 12px sans-serif" : "11px sans-serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "top";
           const labelY = node.y + r + 8;
 
           if (emphasized) {
-            // 悬停/选中：加暗色底衬，保证在密集区域也可读
-            const w = ctx.measureText(title).width;
+            // 悬停/选中/路径节点：加暗色底衬，保证在密集区域也可读
+            const tw = ctx.measureText(title).width;
             ctx.fillStyle = "rgba(10, 15, 26, 0.82)";
             ctx.beginPath();
-            ctx.roundRect(node.x - w / 2 - 6, labelY - 3, w + 12, 18, 5);
+            ctx.roundRect(node.x - tw / 2 - 6, labelY - 3, tw + 12, 18, 5);
             ctx.fill();
             ctx.fillStyle = "#E0E8F0";
           } else {
-            ctx.fillStyle = isRoot ? "#FFFFFF" : "#7A8BA5";
+            ctx.fillStyle = isRootNode ? "#FFFFFF" : "#7A8BA5";
           }
           ctx.fillText(title, node.x, labelY);
 
@@ -541,17 +828,20 @@ export default function KnowledgeGraph({
       ctx.globalAlpha = 1;
     });
 
-    simulate();
+    // 层级视图为静态布局，不跑物理模拟
+    if (viewMode !== "layer") {
+      simulate();
+    }
     // 通过 ref 引用最新的 draw，避免在自身初始化中直接引用 draw（TDZ）
     animRef.current = requestAnimationFrame(() => drawRef.current());
-  }, [edges, atomMap, selectedNode, simulate]);
+  }, [edges, atomMap, selectedNode, simulate, viewMode, pathInfo]);
 
   // 同步最新 draw 到 ref
   useEffect(() => {
     drawRef.current = draw;
   }, [draw]);
 
-  // Initialize and start animation
+  // Initialize and start animation（模式切换时重新布局）
   useEffect(() => {
     initGraph();
     animRef.current = requestAnimationFrame(draw);
@@ -655,7 +945,8 @@ export default function KnowledgeGraph({
       return Math.sqrt(dx * dx + dy * dy) < n.radius + 4;
     });
 
-    if (node) {
+    if (node && viewMode !== "layer") {
+      // 层级视图为静态布局，禁用节点拖拽
       dragRef.current = node.id;
       const canvas = canvasRef.current;
       if (canvas) canvas.style.cursor = 'grabbing';
@@ -665,7 +956,7 @@ export default function KnowledgeGraph({
       const canvas = canvasRef.current;
       if (canvas) canvas.style.cursor = 'grabbing';
     }
-  }, [getMousePos]);
+  }, [getMousePos, viewMode]);
 
   const handleMouseUp = useCallback(() => {
     dragRef.current = null;
@@ -700,7 +991,21 @@ export default function KnowledgeGraph({
     setSelectedNode(null);
   };
 
+  // 清单/推荐项点击：与图谱点击行为一致（选中 + 触发详情）
+  const handlePickAtom = (atom: GraphAtom) => {
+    setSelectedNode(atom.id);
+    onAtomClick(atom);
+  };
+
   const selectedAtom = selectedNode ? atomMap.get(selectedNode) : null;
+
+  // 学习清单状态图标
+  const statusIcon = (a: GraphAtom) => {
+    if (a.status === "completed") return { icon: "✓", color: "#00C9A7", label: "已完成" };
+    if (a.status === "in_progress") return { icon: "◐", color: "#FFB300", label: "学习中" };
+    if (a.isLocked) return { icon: "🔒", color: "#4A5568", label: "未解锁" };
+    return { icon: "○", color: "#7A8BA5", label: "未开始" };
+  };
 
   return (
     <div className="flex flex-col overflow-hidden rounded-xl border border-[#1E3A5F] bg-[#0a1628]" style={{ height: "calc(100vh - 200px)", minHeight: "600px" }}>
@@ -715,6 +1020,27 @@ export default function KnowledgeGraph({
             <p className="text-[#7A8BA5] text-sm">探索软件逆向与漏洞分析的知识宇宙，追踪你的学习足迹</p>
           </div>
           <div className="flex items-center gap-4">
+            {/* 视图模式切换 */}
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-[rgba(10,22,40,0.9)] border border-[#1E3A5F]">
+              {VIEW_MODES.map((m) => {
+                const Icon = m.icon;
+                const active = viewMode === m.key;
+                return (
+                  <button
+                    key={m.key}
+                    onClick={() => setViewMode(m.key)}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
+                      active
+                        ? "bg-[#00E5FF]/15 text-[#00E5FF] border border-[#00E5FF]/40"
+                        : "text-[#7A8BA5] border border-transparent hover:text-[#E0E8F0]"
+                    }`}
+                  >
+                    <Icon size={13} />
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
             {/* Domain legend */}
             <div className="flex items-center gap-3">
               {DOMAINS.map((d) => (
@@ -797,6 +1123,94 @@ export default function KnowledgeGraph({
               </div>
             </div>
           </div>
+
+          {/* 学习清单面板 - 右侧（选中任意节点后显示，含推荐下一步） */}
+          {selectedAtom && pathInfo && (
+            <div className="absolute top-4 right-16 bottom-4 z-20 w-64 flex flex-col">
+              <div className="bg-[rgba(10,22,40,0.95)] backdrop-blur-xl border border-[#1E3A5F] rounded-xl flex flex-col min-h-0 shadow-2xl">
+                {/* 推荐下一步 */}
+                {recommended && recommended.length > 0 && (
+                  <div className="p-3 border-b border-[#1E3A5F]">
+                    <h4 className="text-[#00E5FF] text-xs font-semibold mb-2 flex items-center gap-1.5">
+                      <Sparkles size={12} /> 推荐下一步
+                    </h4>
+                    <div className="space-y-1">
+                      {recommended.map((ra) => {
+                        const ga = atomMap.get(ra.id);
+                        if (!ga) return null;
+                        return (
+                          <button
+                            key={ra.id}
+                            onClick={() => handlePickAtom(ga)}
+                            className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left hover:bg-[#1E3A5F]/60 transition-colors"
+                          >
+                            <span className="text-[#7A8BA5] text-xs">{ra.isInProgress ? "◐" : "○"}</span>
+                            <span className="text-[#E0E8F0] text-xs flex-1 truncate">{ra.title}</span>
+                            <span className="text-[#4A5568] text-[10px]">{DIFF_LABEL[ga.difficulty]}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* 学习清单 */}
+                <div className="p-3 border-b border-[#1E3A5F]">
+                  <h4 className="text-[#E0E8F0] text-xs font-semibold flex items-center gap-1.5">
+                    <Route size={12} className="text-[#00E5FF]" /> 学习清单
+                  </h4>
+                  <p className="text-[#7A8BA5] text-[10px] mt-1 flex items-center gap-1">
+                    <Target size={10} className="text-[#00E5FF]" />
+                    目标：<span className="text-[#00E5FF]">{selectedAtom.title}</span>
+                  </p>
+                </div>
+                <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-0.5">
+                  {pathInfo.order.map((id, i) => {
+                    const a = atomMap.get(id);
+                    if (!a) return null;
+                    const st = statusIcon(a);
+                    const isTarget = id === selectedNode;
+                    return (
+                      <button
+                        key={id}
+                        onClick={() => handlePickAtom(a)}
+                        className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left transition-colors ${
+                          isTarget ? "bg-[#00E5FF]/10 border border-[#00E5FF]/40" : "border border-transparent hover:bg-[#1E3A5F]/60"
+                        }`}
+                      >
+                        <span
+                          className="w-5 h-5 shrink-0 rounded-full flex items-center justify-center text-[10px] font-bold"
+                          style={{
+                            background: isTarget ? "#00E5FF" : "rgba(0,229,255,0.15)",
+                            color: isTarget ? "#050505" : "#00E5FF",
+                          }}
+                        >
+                          {i + 1}
+                        </span>
+                        <span className="flex-1 min-w-0">
+                          <span className="flex items-center gap-1.5">
+                            <span className="text-[#E0E8F0] text-xs truncate">{a.title}</span>
+                            {isTarget && (
+                              <span className="shrink-0 px-1 py-px rounded text-[9px] font-semibold bg-[#00E5FF]/20 text-[#00E5FF]">目标</span>
+                            )}
+                          </span>
+                          <span className="flex items-center gap-1.5 mt-0.5">
+                            <span className="text-[10px] text-[#7A8BA5]">{DIFF_LABEL[a.difficulty]}</span>
+                            {a.estimatedTime ? (
+                              <span className="text-[10px] text-[#4A5568]">约{a.estimatedTime}分钟</span>
+                            ) : null}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-xs" style={{ color: st.color }} title={st.label}>
+                          {st.icon}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Node detail panel - bottom left */}
           {selectedAtom && (
@@ -887,7 +1301,7 @@ export default function KnowledgeGraph({
             <div className="absolute bottom-4 right-4 z-10">
               <div className="flex items-center gap-2 text-[#7A8BA5] text-xs bg-[rgba(10,22,40,0.8)] backdrop-blur-sm px-3 py-2 rounded-lg border border-[#1E3A5F]">
                 <Target size={14} />
-                点击节点查看详情，拖拽调整布局
+                {viewMode === "layer" ? "点击节点查看学习路径，拖动空白处平移" : "点击节点查看学习路径，拖拽调整布局"}
               </div>
             </div>
           )}

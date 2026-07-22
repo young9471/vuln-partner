@@ -148,8 +148,18 @@ function ElectricBackground() {
 
 /* ────────────────────────────
    Robot Avatar (Canvas 2D)
+   完整机器人：呼吸浮动 / 定时眨眼 / 头部倾摆 / 胸腔电路流动
+   speaking=true 时嘴部变为 EQ 波形条（对话中"说话"）
    ──────────────────────────── */
-function RobotAvatar({ activeRole }: { activeRole: string | null }) {
+function RobotAvatar({
+  activeRole,
+  speaking = false,
+  size = 320,
+}: {
+  activeRole: string | null;
+  speaking?: boolean;
+  size?: number;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const role = ROLES.find((r) => r.id === activeRole);
   const accent = role?.color ?? "#00f0ff";
@@ -160,335 +170,317 @@ function RobotAvatar({ activeRole }: { activeRole: string | null }) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const size = 200;
     const dpr = window.devicePixelRatio || 1;
     canvas.width = size * dpr;
     canvas.height = size * dpr;
-    ctx.scale(dpr, dpr);
+    // 逻辑坐标系固定为 200×200，任意 size 等比缩放
+    const scale = (size / 200) * dpr;
+    ctx.scale(scale, scale);
 
     let anim = 0;
     let time = 0;
 
     const draw = () => {
-      ctx.clearRect(0, 0, size, size);
+      ctx.clearRect(0, 0, 200, 200);
       time += 0.05;
-      const cx = size / 2;
-      const cy = size / 2;
+      const cx = 100;
 
-      // Outer rotating ring
+      /* ── 呼吸：整机上下浮动 ── */
+      const bob = Math.sin(time * 1.1) * 2.5;
+      /* ── 眨眼：每 3.4s 闭 0.14s ── */
+      const eyeOpen = time % 3.4 < 0.14 ? 0.12 : 1;
+      /* ── 头部轻微倾摆 ── */
+      const tilt = Math.sin(time * 0.6) * 0.03;
+
+      /* ══ 全息底座（静态，不旋转） ══ */
+      const baseY = 178;
       ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(time * 0.3);
-      ctx.beginPath();
-      ctx.arc(0, 0, 95, 0, Math.PI * 2);
-      ctx.strokeStyle = accent + "15";
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      // Ring segments
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2 + time * 0.5;
+      // 透视网格
+      for (let i = 0; i < 5; i++) {
+        const gy = baseY - 8 + i * 4;
+        const gw = 34 + i * 14;
+        ctx.globalAlpha = 0.05 + i * 0.015;
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 0.6;
         ctx.beginPath();
-        ctx.arc(0, 0, 95, a, a + 0.3);
-        ctx.strokeStyle = accent + "30";
-        ctx.lineWidth = 2;
+        ctx.ellipse(cx, gy, gw, gw * 0.22, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
+      // 主光环（呼吸明暗）
+      const halo = 0.18 + 0.1 * Math.sin(time * 1.6);
+      ctx.globalAlpha = halo;
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(cx, baseY, 52, 12, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      // 光晕
+      ctx.globalAlpha = 0.06 + 0.03 * Math.sin(time * 1.6);
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.ellipse(cx, baseY, 52, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
 
-      // Inner dashed ring (reverse)
       ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(-time * 0.2);
+      ctx.translate(cx, bob);
+
+      /* ══ 身体 ══ */
+      const bodyW = 64, bodyH = 52, bodyY = 108;
+      ctx.save();
+      ctx.shadowBlur = 18;
+      ctx.shadowColor = accent + "50";
+      ctx.fillStyle = "#0d1830";
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.setLineDash([6, 12]);
-      ctx.arc(0, 0, 80, 0, Math.PI * 2);
-      ctx.strokeStyle = accent + "20";
-      ctx.lineWidth = 1;
+      ctx.roundRect(-bodyW / 2, bodyY, bodyW, bodyH, 12);
+      ctx.fill();
       ctx.stroke();
+      ctx.restore();
+
+      // 胸腔能量核心（呼吸脉冲）
+      const corePulse = 0.55 + 0.45 * Math.sin(time * 2);
+      ctx.save();
+      ctx.shadowBlur = 14 * corePulse;
+      ctx.shadowColor = accent;
+      ctx.fillStyle = accent;
+      ctx.globalAlpha = 0.35 + 0.45 * corePulse;
+      ctx.beginPath();
+      ctx.arc(0, bodyY + 18, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = accent + "90";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(0, bodyY + 18, 11, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 电路纹路（缓慢流动）
+      ctx.save();
+      ctx.strokeStyle = accent + "45";
+      ctx.lineWidth = 0.8;
+      ctx.setLineDash([4, 6]);
+      ctx.lineDashOffset = -time * 6;
+      for (let i = 0; i < 3; i++) {
+        const ly = bodyY + 34 + i * 6;
+        ctx.beginPath();
+        ctx.moveTo(-bodyW / 2 + 10, ly);
+        ctx.lineTo(bodyW / 2 - 10, ly);
+        ctx.stroke();
+      }
       ctx.setLineDash([]);
       ctx.restore();
 
-      // Glow pulses
-      const pulse1 = 0.5 + 0.5 * Math.sin(time * 2);
-      const pulse2 = 0.5 + 0.5 * Math.sin(time * 1.5 + 1);
+      /* ══ 手臂（随呼吸轻摆） ══ */
+      const armSwing = Math.sin(time * 1.1 + 0.6) * 0.08;
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.translate(side * (bodyW / 2), bodyY + 8);
+        ctx.rotate(side * (0.25 + armSwing));
+        ctx.fillStyle = "#0d1830";
+        ctx.strokeStyle = accent + "cc";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(side === -1 ? -10 : 0, 0, 10, 34, 5);
+        ctx.fill();
+        ctx.stroke();
+        // 手部光点
+        ctx.fillStyle = accent;
+        ctx.globalAlpha = 0.6 + 0.4 * Math.sin(time * 2 + side);
+        ctx.beginPath();
+        ctx.arc(side === -1 ? -5 : 5, 36, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      /* ══ 头部（带倾摆） ══ */
       ctx.save();
-      ctx.globalAlpha = pulse1 * 0.15;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 70, 0, Math.PI * 2);
-      ctx.fillStyle = accent;
-      ctx.fill();
-      ctx.restore();
+      ctx.rotate(tilt);
+      const headW = 72, headH = 54, headY = 46;
 
-      ctx.save();
-      ctx.globalAlpha = pulse2 * 0.1;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 55, 0, Math.PI * 2);
-      ctx.fillStyle = accent;
-      ctx.fill();
-      ctx.restore();
-
-      // Robot head
-      const headW = 56, headH = 48;
-      const headX = cx - headW / 2, headY = cy - headH / 2 - 8;
-
-      // Head glow
-      ctx.save();
-      ctx.shadowBlur = 20;
-      ctx.shadowColor = accent + "60";
-      ctx.fillStyle = "#0a1628";
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(headX, headY, headW, headH, 8);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-
-      // Head fill
-      ctx.fillStyle = "#0a1628";
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(headX, headY, headW, headH, 8);
-      ctx.fill();
-      ctx.stroke();
-
-      // Eyes
-      const eyeW = 14, eyeH = 8;
-      const eyeY = headY + 18;
-      const eyeLeftX = cx - 16;
-      const eyeRightX = cx + 2;
-      const eyeGlow = 0.7 + 0.3 * Math.sin(time * 3);
-
-      // Left eye
-      ctx.save();
-      ctx.globalAlpha = eyeGlow;
-      ctx.shadowBlur = 12;
-      ctx.shadowColor = accent;
-      ctx.fillStyle = accent;
-      ctx.beginPath();
-      ctx.roundRect(eyeLeftX, eyeY, eyeW, eyeH, 3);
-      ctx.fill();
-      ctx.restore();
-
-      // Right eye
-      ctx.save();
-      ctx.globalAlpha = eyeGlow;
-      ctx.shadowBlur = 12;
-      ctx.shadowColor = accent;
-      ctx.fillStyle = accent;
-      ctx.beginPath();
-      ctx.roundRect(eyeRightX, eyeY, eyeW, eyeH, 3);
-      ctx.fill();
-      ctx.restore();
-
-      // Mouth (thin line)
+      // 天线
       ctx.strokeStyle = accent + "80";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(cx - 8, headY + 34);
-      ctx.lineTo(cx + 8, headY + 34);
+      ctx.moveTo(0, headY);
+      ctx.lineTo(0, headY - 14);
       ctx.stroke();
-
-      // Antenna
-      ctx.strokeStyle = accent + "60";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(cx, headY);
-      ctx.lineTo(cx, headY - 12);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(cx, headY - 14, 3, 0, Math.PI * 2);
-      ctx.fillStyle = accent;
-      ctx.fill();
-      // Antenna blink
+      const antBlink = 0.4 + 0.6 * Math.abs(Math.sin(time * 2.5));
       ctx.save();
-      ctx.globalAlpha = 0.5 + 0.5 * Math.sin(time * 4);
+      ctx.shadowBlur = 10;
+      ctx.shadowColor = accent;
+      ctx.fillStyle = accent;
+      ctx.globalAlpha = antBlink;
       ctx.beginPath();
-      ctx.arc(cx, headY - 14, 5, 0, Math.PI * 2);
-      ctx.fillStyle = accent + "40";
+      ctx.arc(0, headY - 17, 3.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
-      // Body / neck
-      ctx.strokeStyle = accent + "40";
+      // 头壳
+      ctx.save();
+      ctx.shadowBlur = 20;
+      ctx.shadowColor = accent + "55";
+      ctx.fillStyle = "#0d1830";
+      ctx.strokeStyle = accent;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(cx - 12, headY + headH);
-      ctx.lineTo(cx - 16, headY + headH + 18);
-      ctx.lineTo(cx + 16, headY + headH + 18);
-      ctx.lineTo(cx + 12, headY + headH);
-      ctx.closePath();
-      ctx.stroke();
-      ctx.fillStyle = accent + "08";
+      ctx.roundRect(-headW / 2, headY, headW, headH, 14);
       ctx.fill();
+      ctx.stroke();
+      ctx.restore();
 
-      // Chest circuit
-      for (let i = 0; i < 3; i++) {
-        const cy_circuit = headY + headH + 22 + i * 5;
-        ctx.strokeStyle = accent + (30 + i * 10).toString(16);
-        ctx.lineWidth = 1;
+      // 耳侧模块
+      for (const side of [-1, 1]) {
+        ctx.fillStyle = "#0d1830";
+        ctx.strokeStyle = accent + "aa";
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.moveTo(cx - 10, cy_circuit);
-        ctx.lineTo(cx + 10, cy_circuit);
+        ctx.roundRect(side * (headW / 2) + (side === -1 ? -6 : 0), headY + 18, 6, 18, 3);
+        ctx.fill();
         ctx.stroke();
       }
 
-      // Orbiting sparks
-      const sparkAngle1 = time * 2;
-      const sparkAngle2 = -time * 1.5 + Math.PI;
-      ctx.save();
-      ctx.globalAlpha = 0.8;
-      ctx.fillStyle = accent;
+      // 面部屏幕
+      ctx.fillStyle = "#050b18";
       ctx.beginPath();
-      ctx.arc(cx + Math.cos(sparkAngle1) * 95, cy + Math.sin(sparkAngle1) * 95, 2, 0, Math.PI * 2);
+      ctx.roundRect(-headW / 2 + 7, headY + 8, headW - 14, headH - 16, 9);
       ctx.fill();
-      ctx.restore();
-      ctx.save();
-      ctx.globalAlpha = 0.6;
-      ctx.fillStyle = accent;
-      ctx.beginPath();
-      ctx.arc(cx + Math.cos(sparkAngle2) * 85, cy + Math.sin(sparkAngle2) * 85, 1.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
 
-      // Status text
-      if (activeRole) {
-        ctx.font = "bold 11px monospace";
-        ctx.textAlign = "center";
-        ctx.fillStyle = accent + "cc";
-        ctx.fillText(`SYSTEM ONLINE // ${role?.shortLabel.toUpperCase()}`, cx, size - 12);
+      // 眼睛（眨眼 = 纵向压扁）
+      const eyeGlow = speaking ? 1 : 0.7 + 0.3 * Math.sin(time * 3);
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.translate(side * 14, headY + 22);
+        ctx.scale(1, eyeOpen);
+        ctx.shadowBlur = speaking ? 16 : 10;
+        ctx.shadowColor = accent;
+        ctx.fillStyle = accent;
+        ctx.globalAlpha = eyeGlow;
+        ctx.beginPath();
+        ctx.roundRect(-7, -4.5, 14, 9, 4);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 嘴：speaking 时为 EQ 波形条，否则为一条短线
+      if (speaking) {
+        for (let i = 0; i < 5; i++) {
+          const h = 3 + Math.abs(Math.sin(time * 8 + i * 1.3)) * 8;
+          ctx.fillStyle = accent;
+          ctx.globalAlpha = 0.9;
+          ctx.beginPath();
+          ctx.roundRect(-16 + i * 7, headY + 40 - h / 2, 4, h, 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
       } else {
-        ctx.font = "11px monospace";
-        ctx.textAlign = "center";
-        ctx.fillStyle = accent + "80";
-        ctx.fillText("SELECT A DIGITAL HUMAN", cx, size - 12);
+        ctx.strokeStyle = accent + "90";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-8, headY + 40);
+        ctx.lineTo(8, headY + 40);
+        ctx.stroke();
+      }
+      ctx.restore(); // 头部结束
+
+      ctx.restore(); // 整机结束
+
+      /* ══ 状态文字 ══ */
+      ctx.font = "bold 8px monospace";
+      ctx.textAlign = "center";
+      if (speaking) {
+        ctx.fillStyle = accent + "dd";
+        ctx.fillText("● SPEAKING", cx, 196);
+      } else if (activeRole) {
+        ctx.fillStyle = accent + "cc";
+        ctx.fillText(`SYSTEM ONLINE // ${role?.shortLabel.toUpperCase()}`, cx, 196);
+      } else {
+        ctx.fillStyle = accent + "70";
+        ctx.fillText("SELECT A DIGITAL HUMAN", cx, 196);
       }
 
       anim = requestAnimationFrame(draw);
     };
     anim = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(anim);
-  }, [activeRole, accent, role?.shortLabel]);
+  }, [activeRole, speaking, accent, role?.shortLabel, size]);
 
-  return <canvas ref={canvasRef} style={{ width: 200, height: 200 }} />;
+  return <canvas ref={canvasRef} style={{ width: size, height: size }} />;
 }
 
 /* ────────────────────────────
-   Electric Connection Lines (Canvas)
+   Active Beam：激活角色（固定于正上方）与机器人之间的电流束
    ──────────────────────────── */
-function ElectricConnections({ activeRoleId }: { activeRoleId: string | null }) {
+function ActiveBeam({ role }: { role: Role }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
+    if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const resize = () => {
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = container.offsetWidth * dpr;
-      canvas.height = container.offsetHeight * dpr;
-      ctx.scale(dpr, dpr);
-    };
-    resize();
-    window.addEventListener("resize", resize);
+    const W = 120, H = 130;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.scale(dpr, dpr);
 
-    const centerX = container.offsetWidth / 2;
-    const centerY = container.offsetHeight / 2;
-    const radius = 260;
-
-    let time = 0;
     let anim = 0;
-
+    let time = 0;
     const draw = () => {
-      const w = container.offsetWidth;
-      const h = container.offsetHeight;
-      ctx.clearRect(0, 0, w, h);
-      time += 0.05;
+      ctx.clearRect(0, 0, W, H);
+      time += 0.06;
+      const x1 = W / 2, y1 = 4;       // 角色徽章底部
+      const x2 = W / 2, y2 = H - 4;   // 机器人天线
 
-      ROLES.forEach((role) => {
-        const angle = (role.angle * Math.PI) / 180;
-        const x1 = centerX + Math.cos(angle) * radius;
-        const y1 = centerY + Math.sin(angle) * radius;
-        const isActive = activeRoleId === role.id;
+      // 电流主线（微抖动折线）
+      const segs = 6;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      for (let i = 1; i <= segs; i++) {
+        const t = i / segs;
+        const jitter = i === segs ? 0 : Math.sin(time * 9 + i * 2.1) * 4;
+        ctx.lineTo(x1 + (x2 - x1) * t + jitter, y1 + (y2 - y1) * t);
+      }
+      ctx.strokeStyle = role.color + "55";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
 
-        // Electric line with jagged segments
-        const segments = 12;
-        const dx = (centerX - x1) / segments;
-        const dy = (centerY - y1) / segments;
-
+      // 流动粒子（自上而下输送）
+      for (let i = 0; i < 6; i++) {
+        const t = (time * 0.45 + i / 6) % 1;
+        const px = x1 + (x2 - x1) * t + Math.sin(time * 9 + i * 2.1) * 3;
+        const py = y1 + (y2 - y1) * t;
+        ctx.save();
+        ctx.globalAlpha = 0.9 - t * 0.5;
+        ctx.shadowBlur = 6;
+        ctx.shadowColor = role.color;
+        ctx.fillStyle = role.color;
         ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        for (let i = 1; i < segments; i++) {
-          const px = x1 + dx * i;
-          const py = y1 + dy * i;
-          const jitter = isActive ? 4 : 1.5;
-          const jx = px + (Math.random() - 0.5) * jitter * (1 - i / segments);
-          const jy = py + (Math.random() - 0.5) * jitter * (1 - i / segments);
-          ctx.lineTo(jx, jy);
-        }
-        ctx.lineTo(centerX, centerY);
-
-        ctx.strokeStyle = role.color;
-        ctx.lineWidth = isActive ? 2 : 1;
-        ctx.globalAlpha = isActive ? 0.6 + 0.2 * Math.sin(time * 3) : 0.08;
-        ctx.setLineDash(isActive ? [4, 4] : [2, 8]);
-        ctx.lineDashOffset = isActive ? -time * 8 : -time * 2;
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.globalAlpha = 1;
-
-        // Flowing particles on active line
-        if (isActive) {
-          const particleCount = 5;
-          for (let i = 0; i < particleCount; i++) {
-            const t = ((time * 0.5 + i / particleCount) % 1);
-            const px = x1 + (centerX - x1) * t;
-            const py = y1 + (centerY - y1) * t;
-            ctx.beginPath();
-            ctx.arc(px, py, 2 + Math.sin(time * 5 + i) * 1, 0, Math.PI * 2);
-            ctx.fillStyle = role.color;
-            ctx.globalAlpha = 0.8 - t * 0.4;
-            ctx.fill();
-            ctx.globalAlpha = 1;
-          }
-        }
-      });
-
+        ctx.arc(px, py, 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
       anim = requestAnimationFrame(draw);
     };
     anim = requestAnimationFrame(draw);
-    return () => { cancelAnimationFrame(anim); window.removeEventListener("resize", resize); };
-  }, [activeRoleId]);
+    return () => cancelAnimationFrame(anim);
+  }, [role]);
 
-  return (
-    <div ref={containerRef} className="absolute inset-0 pointer-events-none">
-      <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />
-    </div>
-  );
+  return <canvas ref={canvasRef} style={{ width: 120, height: 130 }} />;
 }
 
 /* ────────────────────────────
    Orbital Role Button
+   纯角色徽章：定位与公转由父级轨道容器负责
    ──────────────────────────── */
 function OrbitalButton({ role, onClick, isActive }: { role: Role; onClick: () => void; isActive: boolean }) {
-  const radius = 260;
-  const angleRad = (role.angle * Math.PI) / 180;
-  const x = Math.cos(angleRad) * radius;
-  const y = Math.sin(angleRad) * radius;
-
   return (
     <button
       onClick={onClick}
-      className="absolute top-1/2 left-1/2 group transition-all duration-500 ease-out"
-      style={{
-        transform: `translate(calc(-50% + ${x}px), calc(-50% + ${y}px))`,
-        zIndex: isActive ? 30 : 20,
-      }}
+      className="group transition-all duration-500 ease-out"
     >
       <div className={`relative flex flex-col items-center gap-2 transition-all duration-300 ${isActive ? "scale-110" : "scale-100 group-hover:scale-105"}`}>
         <div className="absolute inset-0 rounded-2xl blur-xl transition-opacity duration-500" style={{ background: role.glow, opacity: isActive ? 0.6 : 0 }} />
@@ -513,6 +505,45 @@ function OrbitalButton({ role, onClick, isActive }: { role: Role; onClick: () =>
         </span>
       </div>
     </button>
+  );
+}
+
+/* ────────────────────────────
+   Holo Base：机器人脚下静态全息底座（只呼吸明暗，不旋转）
+   ──────────────────────────── */
+function HoloBase({ color }: { color: string }) {
+  return (
+    <div className="absolute left-1/2 -translate-x-1/2 pointer-events-none" style={{ bottom: -14, width: 340, height: 80 }}>
+      {/* 透视网格盘 */}
+      <div
+        className="absolute inset-0 animate-pulse"
+        style={{
+          borderRadius: "50%",
+          background: `radial-gradient(ellipse at center, ${color}18 0%, transparent 65%)`,
+          transform: "scaleY(0.32)",
+          transformOrigin: "center",
+        }}
+      />
+      <div
+        className="absolute inset-x-6 top-1/2 -translate-y-1/2"
+        style={{
+          height: 2,
+          borderRadius: 9999,
+          background: `linear-gradient(90deg, transparent, ${color}70, transparent)`,
+          boxShadow: `0 0 18px ${color}60, 0 0 40px ${color}30`,
+          transform: "translateY(-50%) scaleY(1)",
+        }}
+      />
+      <div
+        className="absolute inset-x-14 top-1/2 -translate-y-1/2 animate-pulse"
+        style={{
+          height: 26,
+          borderRadius: "50%",
+          border: `1px solid ${color}35`,
+          transform: "translateY(-50%) scaleY(0.32)",
+        }}
+      />
+    </div>
   );
 }
 
@@ -649,8 +680,8 @@ function ChatInterface({ role, onBack }: { role: Role; onBack: () => void }) {
           {activeChat ? (
             <>
               <div className="p-4 border-b flex items-center gap-3" style={{ borderColor: `${role.color}15` }}>
-                <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: `${role.color}15`, border: `1px solid ${role.color}40` }}>
-                  <role.icon className="w-4 h-4" style={{ color: role.color }} />
+                <div className="w-14 h-14 flex-shrink-0 rounded-xl overflow-hidden flex items-center justify-center" style={{ background: `${role.color}08`, border: `1px solid ${role.color}25` }}>
+                  <RobotAvatar activeRole={role.id} speaking={isAiTyping} size={52} />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-medium text-white">{activeChat.title}</div>
@@ -760,13 +791,21 @@ function ChatInterface({ role, onBack }: { role: Role; onBack: () => void }) {
 export default function DigitalPage() {
   const [activeRoleId, setActiveRoleId] = useState<string | null>(null);
   const [chatRoleId, setChatRoleId] = useState<string | null>(null);
+  const [orbitPaused, setOrbitPaused] = useState(false);
 
   const chatRole = ROLES.find((r) => r.id === chatRoleId) || null;
+  const activeRole = ROLES.find((r) => r.id === activeRoleId) || null;
+  const inactiveRoles = ROLES.filter((r) => r.id !== activeRoleId);
+  const ORBIT_RADIUS = 280;
 
-  // Click role → directly open chat
+  // 第一次点击：激活角色（脱离轨道定格在机器人正上方，电流相连）
+  // 再次点击已激活角色：进入对话
   const handleRoleClick = (roleId: string) => {
-    setActiveRoleId(roleId);
-    setChatRoleId(roleId);
+    if (activeRoleId === roleId) {
+      setChatRoleId(roleId);
+    } else {
+      setActiveRoleId(roleId);
+    }
   };
 
   return (
@@ -781,9 +820,8 @@ export default function DigitalPage() {
             <div className="w-10 h-10 rounded-xl flex items-center justify-center border border-cyan-400/30 bg-cyan-400/10 animate-pulse">
               <Brain className="w-5 h-5 text-cyan-400" />
             </div>
-            <h1 className="text-2xl font-bold text-white tracking-wider relative">
+            <h1 className="text-2xl font-bold text-white tracking-wider">
               漏洞伴学数字人
-              <span className="absolute -inset-1 text-cyan-400/20 animate-pulse blur-sm">漏洞伴学数字人</span>
             </h1>
           </div>
           <p className="text-xs font-mono text-slate-500 tracking-widest">VULN COMPANION DIGITAL HUMAN // AI-POWERED CYBERSECURITY TUTORING</p>
@@ -791,28 +829,51 @@ export default function DigitalPage() {
         </div>
 
         {/* Central orbital system */}
-        <div className="relative w-[700px] h-[580px] mt-4 flex-shrink-0">
-          {/* Orbital rings */}
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[520px] h-[520px] rounded-full border border-cyan-400/5" />
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[420px] h-[420px] rounded-full border border-cyan-400/8 animate-[spin_30s_linear_infinite]" style={{ borderStyle: "dashed" }} />
-
-          {/* Electric connections */}
-          <ElectricConnections activeRoleId={activeRoleId} />
-
-          {/* Center robot avatar */}
+        <div className="relative w-[760px] h-[700px] mt-4 flex-shrink-0">
+          {/* Center robot avatar + 静态全息底座 */}
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10">
-            <RobotAvatar activeRole={activeRoleId} />
+            <RobotAvatar activeRole={activeRoleId} size={320} />
+            <HoloBase color={activeRole?.color ?? "#00f0ff"} />
           </div>
 
-          {/* Orbital buttons */}
-          {ROLES.map((role) => (
-            <OrbitalButton
-              key={role.id}
-              role={role}
-              isActive={activeRoleId === role.id}
-              onClick={() => handleRoleClick(role.id)}
-            />
-          ))}
+          {/* 公转轨道：非激活角色沿圆周缓慢旋转，悬停暂停 */}
+          <div
+            className="absolute inset-0 animate-[spin_80s_linear_infinite]"
+            style={{ animationPlayState: orbitPaused ? "paused" : "running" }}
+            onMouseEnter={() => setOrbitPaused(true)}
+            onMouseLeave={() => setOrbitPaused(false)}
+          >
+            {inactiveRoles.map((role) => {
+              const angleRad = (role.angle * Math.PI) / 180;
+              const x = Math.cos(angleRad) * ORBIT_RADIUS;
+              const y = Math.sin(angleRad) * ORBIT_RADIUS;
+              return (
+                <div
+                  key={role.id}
+                  className="absolute top-1/2 left-1/2 z-20"
+                  style={{ transform: `translate(calc(-50% + ${x}px), calc(-50% + ${y}px))` }}
+                >
+                  {/* 反向旋转，保持徽章内容始终 upright */}
+                  <div
+                    className="animate-[spin_80s_linear_infinite] [animation-direction:reverse]"
+                    style={{ animationPlayState: orbitPaused ? "paused" : "running" }}
+                  >
+                    <OrbitalButton role={role} isActive={false} onClick={() => handleRoleClick(role.id)} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* 激活角色：脱离轨道，定格在机器人正上方并以电流相连 */}
+          {activeRole && (
+            <div className="absolute left-1/2 top-1/2 z-30 flex flex-col items-center" style={{ transform: "translate(-50%, -50%) translateY(-246px)" }}>
+              <OrbitalButton role={activeRole} isActive onClick={() => handleRoleClick(activeRole.id)} />
+              <div style={{ marginTop: -6 }}>
+                <ActiveBeam role={activeRole} />
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Bottom status bar */}
@@ -829,6 +890,9 @@ export default function DigitalPage() {
             6 AI ROLES ACTIVE
           </span>
           <span>NEURAL ENGINE v2.4.1</span>
+          <span className="text-slate-500">
+            {activeRole ? `再次点击「${activeRole.label}」进入对话` : "点击角色徽章唤醒数字人"}
+          </span>
         </div>
       </div>
 

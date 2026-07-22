@@ -31,8 +31,9 @@ dist-ssr
 *.sqlite
 *.sqlite3
 # E2E 截图产物（体积大，不入库；调试脚本保留）
-e2e-screenshots/anims/
-e2e-screenshots/smoke/
+e2e-screenshots/
+# E2E 录屏与宣传片产物（体积大，不入库）
+e2e-video/
 # TypeScript cache
 *.tsbuildinfo
 # Build outputs
